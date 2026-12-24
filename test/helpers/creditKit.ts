@@ -50,7 +50,7 @@ export async function creditKit() {
     { get: () => undefined } as never,
     { add: () => Promise.resolve() } as never,
     reservations,
-    { resolveAt: () => Promise.resolve(1_000_000n) } as never,
+    { resolveAt: () => Promise.resolve(1_000_000n), resolveAtOrNull: () => Promise.resolve(1_000_000n) } as never,
   );
   /** Charges `credits` now through the real recording of usage; from a reservation when one is named. */
   const charge = async (orgId: string, credits: number, creditReservationId?: string): Promise<void> => {
