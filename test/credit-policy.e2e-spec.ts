@@ -351,7 +351,7 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
   // migration data source fails at its first use. The int specs do not notice that.
   it('the running app knows every entity it uses', () => {
     // tables kept from the retired cents alerts, plus CreditOverage (Stripe invoicing is stripped in standalone)
-    const unused = ['AlertDeliveryLog', 'AlertState', 'CreditOverage', 'OrgAlertConfig'];
+    const unused = ['AlertDeliveryLog', 'AlertState', 'OrgAlertConfig', 'CreditOverage'];
     const loaded = new Set(app.get(DataSource).entityMetadatas.map((m) => m.target));
     expect(ENTITIES.filter((e) => !loaded.has(e)).map((e) => (e as { name: string }).name)).toEqual(unused);
   });

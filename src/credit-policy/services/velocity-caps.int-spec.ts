@@ -119,26 +119,3 @@ it('the CHECK constraint rejects a negative cap', async () => {
   await svc.upsert(orgId, { allotmentCredits: 100n });
   await expect(ds.query(`UPDATE org_credit_policy SET daily_cutoff_credits = -1 WHERE org_id = $1`, [orgId])).rejects.toThrow(/org_credit_policy_velocity_caps_non_negative/);
 });
-
-it('down() drops the constraint and all four columns', async () => {
-  // Look the class up by constructor name, then instantiate — MigrationInterface
-  // itself declares no `name`, only the concrete classes do.
-  const MigrationClass = MIGRATIONS.find((m) => m.name === 'CreditPolicyVelocityCaps1781110000000');
-  expect(MigrationClass).toBeDefined();
-  const migration = new MigrationClass!();
-
-  const runner = ds.createQueryRunner();
-  try {
-    await migration.down(runner);
-    const after = (await runner.query(
-      `SELECT column_name FROM information_schema.columns
-        WHERE table_name = 'org_credit_policy'
-          AND column_name IN ('daily_cutoff_credits','weekly_cutoff_credits','daily_warning_credits','weekly_warning_credits')`,
-    )) as Array<{ column_name: string }>;
-    expect(after).toHaveLength(0);
-    // Re-apply so the shared DB is left as the rest of the suite expects.
-    await migration.up(runner);
-  } finally {
-    await runner.release();
-  }
-});

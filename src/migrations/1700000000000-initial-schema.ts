@@ -159,6 +159,24 @@ export class InitialSchema1700000000000 implements MigrationInterface {
     await q.query(`CREATE INDEX "usage_events_not_exported_idx" ON "usage_events" ("org_id", "occurred_at") WHERE billing_export_run_id IS NULL`);
 
     await q.query(`
+      CREATE OR REPLACE FUNCTION refuse_usage_exported_twice() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NOT pg_try_advisory_xact_lock(hashtextextended('billing-export:' || NEW.org_id, 0)) THEN
+          RAISE EXCEPTION 'Usage of this organization is being exported right now. Try again.';
+        END IF;
+        IF EXISTS (SELECT 1 FROM usage_events e WHERE e.org_id = NEW.org_id AND e.occurred_at >= NEW.period_start AND e.occurred_at < NEW.period_end AND e.billing_export_run_id <> NEW.id) THEN
+          RAISE EXCEPTION 'Usage of this month went out with a later billing export: sending the month again would charge it twice. Only the version of token-svc that made that export can send it again.';
+        END IF;
+        RETURN NEW;
+      END $$
+    `);
+    await q.query(`DROP TRIGGER IF EXISTS refuse_usage_exported_twice ON billing_export_runs`);
+    await q.query(`
+      CREATE TRIGGER refuse_usage_exported_twice BEFORE UPDATE OF payload_hash ON billing_export_runs
+        FOR EACH ROW WHEN (NEW.built_hash IS DISTINCT FROM NEW.payload_hash) EXECUTE FUNCTION refuse_usage_exported_twice()
+    `);
+
+    await q.query(`
       CREATE TABLE "usage_rollups" (
         "org_id" uuid NOT NULL REFERENCES "organizations"("id") ON DELETE CASCADE,
         "period_type" "period_type" NOT NULL,
@@ -398,6 +416,8 @@ export class InitialSchema1700000000000 implements MigrationInterface {
     await q.query(`DROP TABLE IF EXISTS "alert_state"`);
     await q.query(`DROP TABLE IF EXISTS "org_alert_configs"`);
     await q.query(`DROP TABLE IF EXISTS "usage_rollups"`);
+    await q.query(`DROP TRIGGER IF EXISTS refuse_usage_exported_twice ON billing_export_runs`);
+    await q.query(`DROP FUNCTION IF EXISTS refuse_usage_exported_twice()`);
     await q.query(`DROP TABLE IF EXISTS "usage_events"`);
     await q.query(`DROP TABLE IF EXISTS "billing_export_runs"`);
     await q.query(`DROP TABLE IF EXISTS "model_prices"`);

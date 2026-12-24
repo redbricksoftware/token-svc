@@ -27,6 +27,7 @@ const MODELS: readonly SeedModel[] = [
   { llm: 'openai', slug: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', contextTokens: 1_050_000, input: 200, output: 1000, cacheWrite: 250, cacheRead: 10 },
   { llm: 'openai', slug: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', contextTokens: 1_050_000, input: 100, output: 500, cacheWrite: 125, cacheRead: 5 },
   { llm: 'openai', slug: 'gpt-6-luna', name: 'GPT-6 Luna', contextTokens: 1_050_000, input: 10, output: 50, cacheWrite: 13, cacheRead: 1 },
+  { llm: 'google', slug: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', contextTokens: 0, input: 125, output: 1000, cacheWrite: 0, cacheRead: 31 },
   { llm: 'google', slug: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', contextTokens: 0, input: 75, output: 375, cacheWrite: 0, cacheRead: 8 },
   { llm: 'google', slug: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', contextTokens: 0, input: 30, output: 250, cacheWrite: 0, cacheRead: 3 },
   { llm: 'google', slug: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', contextTokens: 0, input: 150, output: 750, cacheWrite: 0, cacheRead: 8 },

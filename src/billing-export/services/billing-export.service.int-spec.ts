@@ -118,13 +118,13 @@ describe('BillingExportService (int)', () => {
     await queue.clean(0, 1000, 'failed');
   });
 
-  async function insertEvent(modelId: string, priceId: string, occurredAt: string, costCents: number, served: { tierKey?: string; tierVersion?: string; providerSource?: string } = {}): Promise<void> {
+  async function insertEvent(modelId: string, priceId: string, occurredAt: string, costCents: number): Promise<void> {
     await ds.query(
       `INSERT INTO usage_events
          (org_id, occurred_at, name, model_id, model_price_id,
-          input_tokens, output_tokens, cost_cents, tier_key, tier_version, provider_source)
-       VALUES ($1, $2, 'test', $3, $4, 100, 100, $5, $6, $7, $8)`,
-      [orgId, occurredAt, modelId, priceId, costCents, served.tierKey ?? null, served.tierVersion ?? null, served.providerSource ?? null],
+          input_tokens, output_tokens, cost_cents)
+       VALUES ($1, $2, 'test', $3, $4, 100, 100, $5)`,
+      [orgId, occurredAt, modelId, priceId, costCents],
     );
   }
 

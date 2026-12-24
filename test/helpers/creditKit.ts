@@ -62,7 +62,7 @@ export async function creditKit() {
     const m = await repo(Model).findOneOrFail({ where: {} });
     const p = await repo(ModelPrice).findOneOrFail({ where: {} });
     await ds.query(
-      `INSERT INTO usage_events (org_id, name, occurred_at, model_id, model_price_id, llm, model, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, cost_cents, credits_charged_micro, billable, idempotency_key) VALUES ($1, 'kit', $2, $3, $4, 'any', 'any', $5, 0, 0, 0, $5, $6, true, $7)`,
+      `INSERT INTO usage_events (org_id, name, occurred_at, model_id, model_price_id, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, cost_cents, credits_charged_micro, billable, idempotency_key) VALUES ($1, 'kit', $2, $3, $4, $5, 0, 0, 0, $5, $6, true, $7)`,
       [orgId, occurredAt, m.id, p.id, credits, credits * 1_000_000, randomUUID()],
     );
   };

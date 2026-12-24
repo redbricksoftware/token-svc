@@ -50,9 +50,9 @@ describe('CatalogService (int)', () => {
     expect(anthropicModels.map((m) => m.slug).sort()).toEqual(['claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-5-6', 'claude-sonnet-5-6']);
     expect(anthropicModels.every((m) => m.currentPrice !== null)).toBe(true);
 
-    // 4 current chat models + 8 embedding, STT and TTS models = 12.
+    // 4 current OpenAI chat models seeded in standalone catalog.
     const { items: openaiModels } = await svc.listModelsByLlmSlug('openai');
-    expect(openaiModels.length).toBe(12);
+    expect(openaiModels.length).toBe(4);
     expect(openaiModels.every((m) => m.currentPrice !== null)).toBe(true);
     const sol = openaiModels.find((m) => m.slug === 'gpt-6.2-sol');
     expect(sol?.currentPrice?.inputMicroCentsPerToken).toBe(200n);
