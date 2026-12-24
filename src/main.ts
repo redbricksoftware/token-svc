@@ -8,7 +8,7 @@ import { AppModule } from './app.module.js';
 import { GlobalExceptionFilter } from './exception.filter.js';
 import { applySecurityMiddleware } from './security-middleware.js';
 import { applyRequestDeadlineMiddleware } from './shared/request-deadline.middleware.js';
-import { installProcessGuards } from './process-guards.js';
+import { installProcessGuards, logFatal } from './process-guards.js';
 import { enableShutdown } from './shutdown.js';
 import { assertMailProductionConfig } from './notifications/mail-startup-assertions.js';
 
@@ -31,7 +31,7 @@ function resolveCorsOrigins(): string[] | boolean {
 const logger = new AppLogger({ service: 'token-svc' });
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { logger, rawBody: true });
+  const app = await NestFactory.create(AppModule, { logger, rawBody: true, abortOnError: false });
 
   enableShutdown(app);
 
@@ -68,6 +68,6 @@ async function bootstrap() {
 installProcessGuards();
 
 bootstrap().catch((err) => {
-  logger.error('FATAL boot error', { err });
+  logFatal('FATAL boot error', err);
   process.exit(1);
 });

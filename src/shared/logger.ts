@@ -33,9 +33,10 @@ function sanitizeError(err: unknown, seen = new WeakSet<object>()): Record<strin
   if (seen.has(err)) return { type: err.name, message: '[circular]' };
   seen.add(err);
   const extra = err as unknown as Record<string, unknown>;
+  const isRawPgError = err.name !== 'QueryFailedError' && typeof extra.severity === 'string';
   const out: Record<string, unknown> = {
     type: err.name,
-    message: err.message,
+    message: isRawPgError ? '[redacted]' : err.message,
   };
   if (typeof extra.code === 'string' || typeof extra.code === 'number') out.code = extra.code;
   if (typeof extra.constraint === 'string') out.constraint = extra.constraint;
@@ -44,7 +45,9 @@ function sanitizeError(err: unknown, seen = new WeakSet<object>()): Record<strin
   if (extra.command && typeof extra.command === 'object' && typeof (extra.command as { name?: unknown }).name === 'string') {
     out.command = { name: (extra.command as { name: string }).name };
   }
-  if (err.stack) out.stack = err.stack;
+  if (err.stack) {
+    out.stack = isRawPgError ? `${err.name}: [redacted]\n${err.stack.split('\n').slice(1).join('\n')}` : err.stack;
+  }
   if (extra.cause instanceof Error) out.cause = sanitizeError(extra.cause, seen);
   if (Array.isArray(extra.errors)) out.errors = extra.errors.map((e) => sanitizeError(e, seen));
   return out;

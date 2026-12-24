@@ -304,7 +304,7 @@ describe('BillingDeliveryService (int)', () => {
     expect(captured[0].method).toBe('POST');
 
     // Signature matches.
-    const sigHeader = captured[0].headers['x-kf-signature'];
+    const sigHeader = captured[0].headers['x-tokensvc-signature'];
     expect(typeof sigHeader).toBe('string');
     expect(sigHeader).toBe(signWebhookBody(captured[0].body, SECRET));
 

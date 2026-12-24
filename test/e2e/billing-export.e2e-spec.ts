@@ -7,7 +7,7 @@
  * the manual re-run endpoint. The BullMQ pipeline (BillingExportService →
  * JobsDispatcher → BillingDeliveryService) is exercised end-to-end; we assert
  * that:
- *   - the captured webhook is POSTed with a valid HMAC X-KF-Signature,
+ *   - the captured webhook is POSTed with a valid HMAC X-TokenSvc-Signature,
  *   - the JSON payload shape matches the spec (totals + breakdown + URL),
  *   - GET-ing the embedded `lineItemsUrl` through the same Nest server returns
  *     a CSV with the spec'd header and N+1 lines,
@@ -223,7 +223,7 @@ describe('Token-svc billing export (e2e)', () => {
     expect(captured!.method).toBe('POST');
 
     // 7b. Signature verifies against the captured raw body.
-    const sigHeader = captured!.headers['x-kf-signature'];
+    const sigHeader = captured!.headers['x-tokensvc-signature'];
     expect(typeof sigHeader).toBe('string');
     expect(verifyWebhookSignature(captured!.body, sigHeader as string, WEBHOOK_SECRET)).toBe(true);
 

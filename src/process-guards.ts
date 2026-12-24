@@ -26,8 +26,16 @@ const stderr = new Writable({
     done();
   },
 });
-const fatal = new AppLogger({ service: 'token-svc', destination: stderr });
+const fatal = new AppLogger({ service: 'token-svc', level: 'error', destination: stderr });
 const defaultLog: LogFn = (message, meta) => fatal.error(message, meta);
+
+export function logFatal(message: string, err: unknown): void {
+  try {
+    defaultLog(message, { err });
+  } catch {
+    writeAll(2, Buffer.from(`${message}: ${className(err)}, which could not be logged\n`));
+  }
+}
 
 function className(err: unknown): string {
   try {

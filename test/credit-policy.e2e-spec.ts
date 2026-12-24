@@ -350,7 +350,8 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
   // Nest loads only the entities some module registers, so one that is merely in the
   // migration data source fails at its first use. The int specs do not notice that.
   it('the running app knows every entity it uses', () => {
-    const unused = ['AlertDeliveryLog', 'AlertState', 'OrgAlertConfig']; // tables kept from the retired cents alerts
+    // tables kept from the retired cents alerts, plus CreditOverage (Stripe invoicing is stripped in standalone)
+    const unused = ['AlertDeliveryLog', 'AlertState', 'CreditOverage', 'OrgAlertConfig'];
     const loaded = new Set(app.get(DataSource).entityMetadatas.map((m) => m.target));
     expect(ENTITIES.filter((e) => !loaded.has(e)).map((e) => (e as { name: string }).name)).toEqual(unused);
   });

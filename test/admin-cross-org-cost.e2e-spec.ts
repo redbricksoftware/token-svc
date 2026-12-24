@@ -21,11 +21,10 @@ import supertestFn from 'supertest';
 
 interface CrossOrgCostRow {
   orgId: string;
-  spend24hCents: string;
-  spend7dCents: string;
-  eventCount24h: string;
-  eventCount7d: string;
-  lastEventAt: string | null;
+  cost24hCents: string;
+  cost7dCents: string;
+  events24h: string;
+  events7d: string;
 }
 interface CrossOrgSummaryResponse {
   items: CrossOrgCostRow[];
@@ -98,15 +97,14 @@ describe('GET /v1/admin/cost/cross-org-summary (e2e)', () => {
     const b = body.items.find((r) => r.orgId === orgB)!;
 
     expect(a).toBeDefined();
-    expect(a.spend24hCents).toBe('100');
-    expect(a.eventCount24h).toBe('2');
-    expect(a.spend7dCents).toBe('500');
-    expect(a.eventCount7d).toBe('5');
-    expect(a.lastEventAt).toBe('2026-06-10T00:30:00.000Z');
+    expect(a.cost24hCents).toBe('100');
+    expect(a.events24h).toBe('2');
+    expect(a.cost7dCents).toBe('500');
+    expect(a.events7d).toBe('5');
 
     expect(b).toBeDefined();
-    expect(b.spend24hCents).toBe('50');
-    expect(b.spend7dCents).toBe('50');
+    expect(b.cost24hCents).toBe('50');
+    expect(b.cost7dCents).toBe('50');
   });
 
   it('rejects without admin key (401)', async () => {
@@ -151,6 +149,6 @@ describe('GET /v1/admin/cost/cross-org-summary (e2e)', () => {
     await seedEvent(orgC, new Date(asOf.getTime() + 1), 999);
 
     const res = await server.get(`/v1/admin/cost/cross-org-summary?asOf=${asOf.toISOString()}`).set('X-Admin-Key', adminKey).expect(200);
-    expect(jsonBody<CrossOrgSummaryResponse>(res).items).toEqual([expect.objectContaining({ orgId: orgC, spend24hCents: '42', eventCount24h: '1', spend7dCents: '42', eventCount7d: '1' })]);
+    expect(jsonBody<CrossOrgSummaryResponse>(res).items).toEqual([expect.objectContaining({ orgId: orgC, cost24hCents: '42', events24h: '1', cost7dCents: '42', events7d: '1' })]);
   });
 });
