@@ -30,14 +30,7 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         "currency" text NOT NULL DEFAULT 'USD',
         "is_active" boolean NOT NULL DEFAULT true,
         "created_at" timestamptz NOT NULL DEFAULT now(),
-        "updated_at" timestamptz NOT NULL DEFAULT now(),
-        CONSTRAINT "org_credit_policy_velocity_caps_non_negative" CHECK (
-          (daily_cutoff_credits IS NULL OR daily_cutoff_credits >= 0) AND
-          (weekly_cutoff_credits IS NULL OR weekly_cutoff_credits >= 0) AND
-          (daily_warning_credits IS NULL OR daily_warning_credits >= 0) AND
-          (weekly_warning_credits IS NULL OR weekly_warning_credits >= 0)
-        ),
-        CONSTRAINT "org_credit_policy_prior_terms_ck" CHECK ((prior_terms IS NULL) = (prior_terms_until IS NULL))
+        "updated_at" timestamptz NOT NULL DEFAULT now()
       )
     `);
 
@@ -53,14 +46,7 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         "last_used_at" timestamptz,
         "revoked_at" timestamptz,
         "created_at" timestamptz NOT NULL DEFAULT now(),
-        "updated_at" timestamptz NOT NULL DEFAULT now(),
-        CONSTRAINT "org_credit_policy_velocity_caps_non_negative" CHECK (
-          (daily_cutoff_credits IS NULL OR daily_cutoff_credits >= 0) AND
-          (weekly_cutoff_credits IS NULL OR weekly_cutoff_credits >= 0) AND
-          (daily_warning_credits IS NULL OR daily_warning_credits >= 0) AND
-          (weekly_warning_credits IS NULL OR weekly_warning_credits >= 0)
-        ),
-        CONSTRAINT "org_credit_policy_prior_terms_ck" CHECK ((prior_terms IS NULL) = (prior_terms_until IS NULL))
+        "updated_at" timestamptz NOT NULL DEFAULT now()
       )
     `);
     await q.query(`CREATE INDEX "api_keys_prefix_idx" ON "api_keys" ("key_prefix") WHERE revoked_at IS NULL`);
@@ -73,14 +59,7 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         "slug" text NOT NULL UNIQUE,
         "display_name" text NOT NULL,
         "created_at" timestamptz NOT NULL DEFAULT now(),
-        "updated_at" timestamptz NOT NULL DEFAULT now(),
-        CONSTRAINT "org_credit_policy_velocity_caps_non_negative" CHECK (
-          (daily_cutoff_credits IS NULL OR daily_cutoff_credits >= 0) AND
-          (weekly_cutoff_credits IS NULL OR weekly_cutoff_credits >= 0) AND
-          (daily_warning_credits IS NULL OR daily_warning_credits >= 0) AND
-          (weekly_warning_credits IS NULL OR weekly_warning_credits >= 0)
-        ),
-        CONSTRAINT "org_credit_policy_prior_terms_ck" CHECK ((prior_terms IS NULL) = (prior_terms_until IS NULL))
+        "updated_at" timestamptz NOT NULL DEFAULT now()
       )
     `);
 
@@ -139,14 +118,7 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         "late_json" jsonb,
         "not_billed_json" jsonb,
         "created_at" timestamptz NOT NULL DEFAULT now(),
-        "updated_at" timestamptz NOT NULL DEFAULT now(),
-        CONSTRAINT "org_credit_policy_velocity_caps_non_negative" CHECK (
-          (daily_cutoff_credits IS NULL OR daily_cutoff_credits >= 0) AND
-          (weekly_cutoff_credits IS NULL OR weekly_cutoff_credits >= 0) AND
-          (daily_warning_credits IS NULL OR daily_warning_credits >= 0) AND
-          (weekly_warning_credits IS NULL OR weekly_warning_credits >= 0)
-        ),
-        CONSTRAINT "org_credit_policy_prior_terms_ck" CHECK ((prior_terms IS NULL) = (prior_terms_until IS NULL))
+        "updated_at" timestamptz NOT NULL DEFAULT now()
       )
     `);
     await q.query(`CREATE UNIQUE INDEX "billing_export_runs_org_period_idx" ON "billing_export_runs" ("org_id", "period_start")`);
@@ -208,14 +180,7 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         "alert_email_recipients" text[] NOT NULL DEFAULT '{}',
         "enabled" boolean NOT NULL DEFAULT true,
         "created_at" timestamptz NOT NULL DEFAULT now(),
-        "updated_at" timestamptz NOT NULL DEFAULT now(),
-        CONSTRAINT "org_credit_policy_velocity_caps_non_negative" CHECK (
-          (daily_cutoff_credits IS NULL OR daily_cutoff_credits >= 0) AND
-          (weekly_cutoff_credits IS NULL OR weekly_cutoff_credits >= 0) AND
-          (daily_warning_credits IS NULL OR daily_warning_credits >= 0) AND
-          (weekly_warning_credits IS NULL OR weekly_warning_credits >= 0)
-        ),
-        CONSTRAINT "org_credit_policy_prior_terms_ck" CHECK ((prior_terms IS NULL) = (prior_terms_until IS NULL))
+        "updated_at" timestamptz NOT NULL DEFAULT now()
       )
     `);
 
@@ -410,14 +375,7 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         "period_end" timestamptz NOT NULL,
         "expires_at" timestamptz NOT NULL,
         "created_at" timestamptz NOT NULL DEFAULT now(),
-        "updated_at" timestamptz NOT NULL DEFAULT now(),
-        CONSTRAINT "org_credit_policy_velocity_caps_non_negative" CHECK (
-          (daily_cutoff_credits IS NULL OR daily_cutoff_credits >= 0) AND
-          (weekly_cutoff_credits IS NULL OR weekly_cutoff_credits >= 0) AND
-          (daily_warning_credits IS NULL OR daily_warning_credits >= 0) AND
-          (weekly_warning_credits IS NULL OR weekly_warning_credits >= 0)
-        ),
-        CONSTRAINT "org_credit_policy_prior_terms_ck" CHECK ((prior_terms IS NULL) = (prior_terms_until IS NULL))
+        "updated_at" timestamptz NOT NULL DEFAULT now()
       )
     `);
     await q.query(`CREATE UNIQUE INDEX "credit_reservations_idem_idx" ON "credit_reservations" ("org_id", "idempotency_key") WHERE idempotency_key IS NOT NULL`);
