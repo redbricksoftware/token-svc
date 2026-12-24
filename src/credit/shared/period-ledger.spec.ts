@@ -1,5 +1,5 @@
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditMeteringENUM } from './credit-metering.enum.js';
 import { ledgerWindows, planCovers, settleWindow, spendSegments, type LedgerGrant, type LedgerState, type Settlement } from './period-ledger.js';
 

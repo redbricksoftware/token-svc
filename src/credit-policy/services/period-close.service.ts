@@ -1,8 +1,8 @@
 import { Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
-import { CreditOverageStatusENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditOverageStatus.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditOverageStatusENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditGrantDraw } from '../../credit/entities/credit-grant-draw.entity.js';
 import { CreditPeriodClose } from '../../credit/entities/credit-period-close.entity.js';
 import { CreditGrantService } from '../../credit/services/credit-grant.service.js';

@@ -1,8 +1,8 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditCapWindowENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditCapWindow.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditCapWindowENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditReservation } from '../../credit/entities/credit-reservation.entity.js';
 import { allotmentMissing, CreditPolicyService, overageAllowance, periodAllotment, ResolvedCreditPolicy } from './credit-policy.service.js';
 import { termsInForce } from '../shared/terms-change.js';

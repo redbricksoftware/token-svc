@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DataSource, type Repository } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { ENTITIES } from '../../data-source.js';
 import { MIGRATIONS } from '../../migrations/index.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';

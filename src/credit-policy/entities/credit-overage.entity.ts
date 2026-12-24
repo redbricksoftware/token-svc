@@ -1,7 +1,7 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 import { bigintTransformer } from '../../shared/bigint.transformer.js';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditOverageStatusENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditOverageStatus.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditOverageStatusENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CREDIT_OVERAGE_STATUSES, type CreditOverageStatus } from './credit-overage-status.js';
 
 // D writes this row (PENDING, from PeriodCloseService.closeThrough, idempotent via

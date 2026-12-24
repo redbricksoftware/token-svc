@@ -1,7 +1,7 @@
 import { Body, Controller, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { CreditGrantService } from '../services/credit-grant.service.js';

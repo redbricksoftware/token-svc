@@ -1,4 +1,4 @@
-import { CreditCapWindowENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditCapWindow.enum';
+import { CreditCapWindowENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { hasVelocityCaps, pickBoundWindow, resolveVelocityWindows } from './velocity-window.helpers.js';
 
 /**

@@ -1,6 +1,6 @@
 import { BadRequestException, CanActivate } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { AdminCreditGrantController } from './admin-credit-grant.controller.js';

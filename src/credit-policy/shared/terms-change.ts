@@ -1,5 +1,5 @@
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { resolveBillingPeriod } from '../../shared/credit-period.helpers.js';
 
 export interface BillingTerms {

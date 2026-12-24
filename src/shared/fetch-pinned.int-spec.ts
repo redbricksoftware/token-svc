@@ -16,7 +16,7 @@
  *
  * These tests use a REAL local HTTP server, a REAL undici `Agent`, and the
  * REAL production `pinnedFetch` (undici's own `fetch`, not mocked) — the only
- * thing mocked is `@kineticflux/shared-dto/network`'s `isBlockedIp`, and ONLY
+ * thing mocked is `../shared/network/index.js`'s `isBlockedIp`, and ONLY
  * so a loopback target (otherwise always rejected — correctly — by the real
  * SSRF blocklist) can reach the connection-establishment code under test.
  * `isBlockedIp`'s own decision logic is exhaustively covered elsewhere
@@ -39,7 +39,7 @@ import { AddressInfo } from 'node:net';
 const isBlockedIpMock = jest.fn();
 const dnsLookupMock = jest.fn();
 
-jestEsm.unstable_mockModule('@kineticflux/shared-dto/network', () => ({
+jestEsm.unstable_mockModule('./network/index.js', () => ({
   isBlockedIp: isBlockedIpMock,
   normalizeNumericHost: (hostname: string) => hostname,
 }));

@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, IsNull, Not, Repository } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { OrgCreditPolicy, type StoredBillingTerms } from '../../organizations/entities/org-credit-policy.entity.js';
 import { CreditMeteringChange } from '../../credit/entities/credit-metering-change.entity.js';
 import { CreditMeteringENUM } from '../../credit/shared/credit-metering.enum.js';

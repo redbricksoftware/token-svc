@@ -6,7 +6,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { Server } from 'node:http';
 import supertestFn from 'supertest';
 import { DataSource } from 'typeorm';
-import type { PublicLlmDTO, PublicModelDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/catalogPublic.dto';
+import type { PublicLlmDTO, PublicModelDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { AppModule } from '../src/app.module.js';
 import { GlobalExceptionFilter } from '../src/exception.filter.js';
 import { ensureCleanDb } from './helpers/ensureCleanDb.js';

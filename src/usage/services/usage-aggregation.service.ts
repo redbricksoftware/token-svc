@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import type { DailyUsageRollupResponseDTO, UsageBreakdownResponseDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/costSummary.dto';
+import type { DailyUsageRollupResponseDTO, UsageBreakdownResponseDTO } from '@redbricksoftware/token-svc-sdk/types';
 
 const LLM_SLUG = 'COALESCE(l.slug, e.uncatalogued_llm)';
 const MODEL_SLUG = 'COALESCE(m.slug, e.uncatalogued_model)';

@@ -1,5 +1,5 @@
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import type { UpsertCreditPolicyInput } from './credit-policy.service.js';
 import { creditKit, DAY, type CreditKit } from '../../../test/helpers/creditKit.js';
 import { resolveBillingPeriod } from '../../shared/credit-period.helpers.js';

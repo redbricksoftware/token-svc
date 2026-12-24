@@ -2,7 +2,7 @@ import { Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Req, UseGuar
 import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
-import { CreditVerdictDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/creditCheck.dto';
+import { CreditVerdictDTO } from '../../dto/creditCheck.dto.js';
 import { OrgOrAdminApiKeyGuard } from '../../auth/guards/org-or-admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { CreditGateService } from '../services/credit-gate.service.js';

@@ -1,7 +1,8 @@
 import { Body, Controller, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import { CreditEstimateRequestDTO, type CreditEstimateDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/creditEstimate.dto';
+import { CreditEstimateRequestDTO } from '../../dto/creditEstimate.dto.js';
+import type { CreditEstimateDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { OrgOrAdminApiKeyGuard } from '../../auth/guards/org-or-admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { CreditEstimateService } from '../services/credit-estimate.service.js';

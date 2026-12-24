@@ -4,8 +4,8 @@ import { MIGRATIONS } from '../../migrations/index.js';
 import { CreditPeriodClose } from '../../credit/entities/credit-period-close.entity.js';
 import { CreditOverage } from './credit-overage.entity.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditOverageStatusENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditOverageStatus.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditOverageStatusENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
 
 jest.setTimeout(180_000);

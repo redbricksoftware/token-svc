@@ -1,32 +1,55 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
-      POSTGRES_USER: token_svc
-      POSTGRES_PASSWORD: token_svc_dev_password
-      POSTGRES_DB: token_svc
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${DB_NAME:-token_svc}
     ports:
-      - "5432:5432"
+      - '5432:5432'
+    volumes:
+      - token_svc_pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U token_svc -d token_svc"]
+      test: ['CMD-SHELL', 'pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-token_svc}']
       interval: 5s
       timeout: 5s
       retries: 10
-    volumes:
-      - token_svc_pgdata:/var/lib/postgresql/data
 
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - '6379:6379'
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
       timeout: 5s
       retries: 10
-    volumes:
-      - token_svc_redisdata:/data
+
+  token-svc:
+    build: .
+    ports:
+      - '${PORT:-3001}:3001'
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: '3001'
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_NAME: ${DB_NAME:-token_svc}
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3001}
+      ADMIN_BOOTSTRAP_KEY: ${ADMIN_BOOTSTRAP_KEY:?Set ADMIN_BOOTSTRAP_KEY (min 32 chars)}
+      EXPORT_URL_SIGNING_KEY: ${EXPORT_URL_SIGNING_KEY:?Set EXPORT_URL_SIGNING_KEY (min 32 chars)}
+      CURSOR_SIGNING_SECRET: ${CURSOR_SIGNING_SECRET:?Set CURSOR_SIGNING_SECRET (min 32 chars)}
+      WEBHOOK_HEADER_PREFIX: ${WEBHOOK_HEADER_PREFIX:-X-TokenSvc}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
-  token_svc_pgdata:
-  token_svc_redisdata:
+  token_svc_pg:

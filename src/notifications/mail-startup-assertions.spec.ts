@@ -18,7 +18,7 @@ describe('assertMailProductionConfig', () => {
   });
 
   it('production + MAILER_PROVIDER=ses + AWS_REGION unset throws', () => {
-    process.env = { ...orig, NODE_ENV: 'production', MAILER_PROVIDER: 'ses', MAIL_FROM_ADDRESS: 'noreply@kineticflux.com' };
+    process.env = { ...orig, NODE_ENV: 'production', MAILER_PROVIDER: 'ses', MAIL_FROM_ADDRESS: 'noreply@example.com' };
     delete process.env.AWS_REGION;
     expect(() => assertMailProductionConfig()).toThrow(/AWS_REGION/);
   });
@@ -30,7 +30,7 @@ describe('assertMailProductionConfig', () => {
   });
 
   it('production + MAILER_PROVIDER=ses + both AWS_REGION and MAIL_FROM_ADDRESS set passes', () => {
-    process.env = { ...orig, NODE_ENV: 'production', MAILER_PROVIDER: 'ses', AWS_REGION: 'us-east-1', MAIL_FROM_ADDRESS: 'noreply@kineticflux.com' };
+    process.env = { ...orig, NODE_ENV: 'production', MAILER_PROVIDER: 'ses', AWS_REGION: 'us-east-1', MAIL_FROM_ADDRESS: 'noreply@example.com' };
     expect(() => assertMailProductionConfig()).not.toThrow();
   });
 
@@ -55,7 +55,7 @@ describe('assertMailProductionConfig', () => {
     });
 
     it('staging + MAILER_PROVIDER=ses + both AWS_REGION and MAIL_FROM_ADDRESS set passes', () => {
-      process.env = { ...orig, NODE_ENV: 'staging', MAILER_PROVIDER: 'ses', AWS_REGION: 'us-east-1', MAIL_FROM_ADDRESS: 'noreply@kineticflux.com' };
+      process.env = { ...orig, NODE_ENV: 'staging', MAILER_PROVIDER: 'ses', AWS_REGION: 'us-east-1', MAIL_FROM_ADDRESS: 'noreply@example.com' };
       expect(() => assertMailProductionConfig()).not.toThrow();
     });
   });

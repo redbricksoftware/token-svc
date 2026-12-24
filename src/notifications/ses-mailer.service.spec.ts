@@ -61,7 +61,7 @@ describe('SesMailerService', () => {
 
   describe('constructor', () => {
     it('throws when AWS_REGION is unset', () => {
-      withEnv({ MAIL_FROM_ADDRESS: 'noreply@kineticflux.com' });
+      withEnv({ MAIL_FROM_ADDRESS: 'noreply@example.com' });
       expect(() => new SesMailerService()).toThrow(/AWS_REGION/);
       expect(sesClientCtorMock).not.toHaveBeenCalled();
     });
@@ -72,7 +72,7 @@ describe('SesMailerService', () => {
     });
 
     it('constructs SESClient from the region only — no explicit credentials (default AWS provider chain / IAM role)', () => {
-      withEnv({ AWS_REGION: 'us-east-1', MAIL_FROM_ADDRESS: 'noreply@kineticflux.com' });
+      withEnv({ AWS_REGION: 'us-east-1', MAIL_FROM_ADDRESS: 'noreply@example.com' });
       new SesMailerService();
       expect(sesClientCtorMock).toHaveBeenCalledWith({ region: 'us-east-1' });
       const ctorCalls = sesClientCtorMock.mock.calls as unknown[][];
@@ -83,7 +83,7 @@ describe('SesMailerService', () => {
 
   describe('send', () => {
     beforeEach(() => {
-      withEnv({ AWS_REGION: 'us-east-1', MAIL_FROM_ADDRESS: 'noreply@kineticflux.com' });
+      withEnv({ AWS_REGION: 'us-east-1', MAIL_FROM_ADDRESS: 'noreply@example.com' });
     });
 
     it('issues exactly one SendEmailCommand with the CRLF-stripped subject', async () => {
@@ -115,7 +115,7 @@ describe('SesMailerService', () => {
       await svc.send({ to: 'user@example.com\r\nBcc: x@evil.com', subject: 'Subject', body: 'Body' });
 
       const input = lastCommandInput() as { Source: string; Destination: { ToAddresses: string[] } };
-      expect(input.Source).toBe('noreply@kineticflux.com');
+      expect(input.Source).toBe('noreply@example.com');
       expect(input.Destination.ToAddresses).toEqual(['user@example.com Bcc: x@evil.com']);
     });
 

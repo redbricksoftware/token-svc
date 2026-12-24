@@ -1,1 +1,1 @@
-export { UpdateCreditPolicyDTO as UpdateCreditPolicyDto } from '@redbricksoftware/token-svc-shared-dto';
+export { UpdateCreditPolicyDTO as UpdateCreditPolicyDto } from '../../dto/creditPolicy.dto.js';

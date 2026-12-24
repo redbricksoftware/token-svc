@@ -34,7 +34,7 @@ jestEsm.unstable_mockModule('../../shared/fetch-pinned.js', () => ({
 
 // SUT + the (real, via spread) signWebhookBody must be imported AFTER the mock.
 const { BillingDeliveryService } = await import('./billing-delivery.service.js');
-const { signWebhookBody } = await import('@redbricksoftware/token-svc-shared-dto/network');
+const { signWebhookBody } = await import('../../shared/network/index.js');
 
 const job: DeliverBillingJob = {
   exportRunId: 'run-1',

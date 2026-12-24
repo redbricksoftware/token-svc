@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Standalone authoritative LLM token usage, pricing catalog, credit ledger, and billing export service.",
-  "private": false,
+  "private": true,
   "license": "MIT",
   "author": "Red Brick Software",
   "scripts": {
@@ -23,6 +23,7 @@
     "test:e2e": "NODE_OPTIONS=--experimental-vm-modules jest --config ./test/jest-e2e.json",
     "migration:generate": "typeorm-ts-node-esm migration:generate -d src/data-source.ts",
     "migration:run": "node --loader ts-node/esm --no-warnings src/db/migrate.ts",
+    "migration:run:prod": "node dist/db/migrate.js",
     "migration:revert": "typeorm-ts-node-esm migration:revert -d src/data-source.ts",
     "audit:gate": "node scripts/audit-gate.mjs"
   },
@@ -42,7 +43,7 @@
     "@opentelemetry/resources": "^3.1.2",
     "@opentelemetry/sdk-node": "^0.302.0",
     "@opentelemetry/semantic-conventions": "^1.41.1",
-    "@redbricksoftware/token-svc-shared-dto": "github:redbricksoftware/token-svc-shared-dto",
+    "@redbricksoftware/token-svc-sdk": "github:redbricksoftware/token-svc-sdk",
     "bcrypt": "^6.0.0",
     "bullmq": "^6.7.14",
     "class-transformer": "^0.5.1",

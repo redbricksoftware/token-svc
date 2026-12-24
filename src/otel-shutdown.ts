@@ -24,8 +24,7 @@ export const OTLP_TIMEOUT_MS = parsePositiveIntEnv('OTEL_EXPORTER_OTLP_TIMEOUT',
 type WarnFn = (message: string, meta: Record<string, unknown>) => void;
 
 // Loaded via `node --import ./dist/instrument.js` (see src/instrument.ts), before Nest
-// boots — no KFLogger DI container exists yet, so console is the only channel available.
-// eslint-disable-next-line no-console -- pre-boot fallback, see comment above
+// boots — no logger DI container exists yet, so console is the only channel available.
 const defaultWarn: WarnFn = (message, meta) => console.warn(message, meta);
 
 export function createOtelShutdownHandler(shutdownFn: () => Promise<void>, warn: WarnFn = defaultWarn): () => void {

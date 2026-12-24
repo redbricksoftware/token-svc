@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { DataSource, type Repository } from 'typeorm';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { ENTITIES } from '../../data-source.js';
 import { MIGRATIONS } from '../../migrations/index.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
 import { CreditGrant } from '../entities/credit-grant.entity.js';
 import { CreditGrantService } from './credit-grant.service.js';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { resolveBillingPeriod } from '../../shared/credit-period.helpers.js';
 import { CreditLedgerService } from './credit-ledger.service.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';

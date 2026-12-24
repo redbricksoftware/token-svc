@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, type Relation } from 'typeorm';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { bigintTransformer } from '../../shared/bigint.transformer.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
 

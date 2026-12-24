@@ -21,7 +21,7 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { Agent, fetch as undiciFetchImpl } from 'undici';
 import ipaddr from 'ipaddr.js';
-import { isBlockedIp, normalizeNumericHost } from '@redbricksoftware/token-svc-shared-dto/network';
+import { isBlockedIp, normalizeNumericHost } from './network/index.js';
 import { isDeployedEnv } from './config/isDeployedEnv.js';
 
 /**

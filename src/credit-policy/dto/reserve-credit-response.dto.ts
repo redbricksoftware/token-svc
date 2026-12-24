@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditCapWindowENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditCapWindow.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditCapWindowENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditReserveBlockerENUM } from '../shared/credit-reserve-blocker.enum.js';
 
 /**

@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Repository } from 'typeorm';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import type { CreditGrant } from '../entities/credit-grant.entity.js';
 import { CreditGrantService } from './credit-grant.service.js';
 

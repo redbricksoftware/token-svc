@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { CreditEstimateDTO, CreditEstimateRequestDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/creditEstimate.dto';
+import type { CreditEstimateDTO, CreditEstimateRequestDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { CatalogService, UnpricedModelError } from '../../catalog/services/catalog.service.js';
 import { CreditPricingService } from './credit-pricing.service.js';
 import { MICRO_CREDITS_PER_CREDIT, roundDiv } from '../shared/credit.helpers.js';

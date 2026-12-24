@@ -1,8 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
 import type { DataSource, Repository } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import type { CreditReservation } from '../../credit/entities/credit-reservation.entity.js';
 import { CreditReservationService, computeReservationExpiry, parseReserveAmountMicro, MAX_RESERVE_AMOUNT_MICRO, type CreditReserveResult } from './credit-reservation.service.js';
 import type { PeriodCloseService } from './period-close.service.js';

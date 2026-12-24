@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import type { CrossOrgCostSummaryDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/costSummary.dto';
+import type { CrossOrgCostSummaryDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { CrossOrgCostSummaryService } from '../services/cross-org-cost-summary.service.js';

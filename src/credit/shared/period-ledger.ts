@@ -1,7 +1,7 @@
 import type { EntityManager } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { periodKeyStart, resolveBillingPeriod, type BillingPeriodResolution } from '../../shared/credit-period.helpers.js';
 import { floorToWholeCredits } from './credit.helpers.js';
 import { CreditMeteringENUM } from './credit-metering.enum.js';

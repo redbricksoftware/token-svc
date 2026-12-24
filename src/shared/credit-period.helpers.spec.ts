@@ -1,5 +1,5 @@
 import { resolveBillingPeriod } from './credit-period.helpers.js';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 
 describe('resolveBillingPeriod', () => {
   it('monthly keys as YYYY-MM with month bounds', () => {

@@ -19,7 +19,7 @@ import * as http from 'node:http';
 import { createHash } from 'node:crypto';
 import { AddressInfo } from 'node:net';
 import { DataSource } from 'typeorm';
-import { signWebhookBody } from '@redbricksoftware/token-svc-shared-dto/network';
+import { signWebhookBody } from '../../shared/network/index.js';
 
 // Bypass the SSRF guard for this loopback integration test; keep real signing.
 // Under native ESM jest.mock() does NOT intercept static imports, so we use the

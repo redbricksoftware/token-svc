@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import type { DailyUsageRollupResponseDTO, UsageBreakdownResponseDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/costSummary.dto';
+import type { DailyUsageRollupResponseDTO, UsageBreakdownResponseDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { centsToUsdString } from '../../shared/money.helpers.js';

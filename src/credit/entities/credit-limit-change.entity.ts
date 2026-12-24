@@ -1,5 +1,5 @@
 import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { bigintTransformer } from '../../shared/bigint.transformer.js';
 
 /**

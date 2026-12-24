@@ -1,7 +1,7 @@
 import { CreditMeteringENUM } from '../../credit/shared/credit-metering.enum.js';
 import { jest } from '@jest/globals';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-shared-dto/enums/billingMode.enum';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
+import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditGateService } from './credit-gate.service.js';
 import { CreditCheckUnavailableException } from '../exceptions/creditCheckUnavailable.exception.js';
 

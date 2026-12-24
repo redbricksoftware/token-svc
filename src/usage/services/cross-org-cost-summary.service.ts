@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { CrossOrgCostSummaryDTO, CrossOrgCostSummaryRowDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/costSummary.dto';
+import type { CrossOrgCostSummaryDTO, CrossOrgCostSummaryRowDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { decodeCursor as decodeOpaqueCursor, encodeCursor as encodeOpaqueCursor } from '../../shared/opaque-cursor.helper.js';
 
 /**

@@ -25,7 +25,7 @@ function makeSvc() {
   // no other dep (usageRepo / flowComputeRepo / cache) is exercised.
   const scanStream = jest.fn(() => (async function* emptyScan() {})());
   const redis = { scanStream };
-  const svc = new CreditReconcilerService(asDep(redis), asDep({}), asDep({}), asDep({}));
+  const svc = new CreditReconcilerService(asDep(redis), asDep({}), asDep({}));
   return { svc, scanStream };
 }
 

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditGrant } from '../entities/credit-grant.entity.js';
 import { MICRO_CREDITS_PER_CREDIT } from '../shared/credit.helpers.js';
 import { lockOrgCredits, readPeriodBalance, startMetering } from '../shared/period-ledger.js';

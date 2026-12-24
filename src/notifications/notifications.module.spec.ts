@@ -42,7 +42,7 @@ describe('NotificationsModule', () => {
   it("provides SesMailerService when MAILER_PROVIDER='ses' and its required env is set", async () => {
     process.env.MAILER_PROVIDER = 'ses';
     process.env.AWS_REGION = 'us-east-1';
-    process.env.MAIL_FROM_ADDRESS = 'noreply@kineticflux.com';
+    process.env.MAIL_FROM_ADDRESS = 'noreply@example.com';
     const module = await Test.createTestingModule({ imports: [NotificationsModule] }).compile();
     expect(module.get(MailService)).toBeInstanceOf(SesMailerService);
   });
@@ -50,7 +50,7 @@ describe('NotificationsModule', () => {
   it("MAILER_PROVIDER='ses' still throws (via SesMailerService's own ctor guard) when AWS_REGION is unset", async () => {
     process.env.MAILER_PROVIDER = 'ses';
     delete process.env.AWS_REGION;
-    process.env.MAIL_FROM_ADDRESS = 'noreply@kineticflux.com';
+    process.env.MAIL_FROM_ADDRESS = 'noreply@example.com';
     await expect(Test.createTestingModule({ imports: [NotificationsModule] }).compile()).rejects.toThrow(/AWS_REGION/);
   });
 });

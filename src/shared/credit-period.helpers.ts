@@ -1,4 +1,4 @@
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditBillingPeriod.enum';
+import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { startOfMonthUTC, startOfYearUTC } from './period.helpers.js';
 
 export interface BillingPeriodResolution {

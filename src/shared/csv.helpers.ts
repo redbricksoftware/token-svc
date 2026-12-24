@@ -16,10 +16,7 @@ export function csvEscape(v: unknown): string {
     s = JSON.stringify(v);
   } else {
     // After the string + object branches, v is number | bigint | boolean |
-    // symbol | function — all have their own toString. The lint rule pair
-    // (no-base-to-string + no-unnecessary-type-assertion) cannot agree on a
-    // cast that proves this, so the safe primitive coercion is suppressed.
-    // eslint-disable-next-line @typescript-eslint/no-base-to-string
+    // symbol | function — all have their own toString.
     s = String(v);
   }
   // OWASP CSV-injection neutralization: a leading =, +, -, @, tab, or CR makes

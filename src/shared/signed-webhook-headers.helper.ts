@@ -1,4 +1,4 @@
-import { signWebhookBody } from '@redbricksoftware/token-svc-shared-dto/network';
+import { signWebhookBody } from './network/index.js';
 
 /**
  * Outbound webhook HMAC headers.

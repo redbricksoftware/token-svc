@@ -5,7 +5,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { DataSource, Repository } from 'typeorm';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-shared-dto/enums/creditGrantSource.enum';
+import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditGrant } from '../../credit/entities/credit-grant.entity.js';
 import { JOB_NAMES, QUEUE_NAME } from '../../jobs/queue.constants.js';
 import { DeliverCreditAlertJob, EvaluateCreditThresholdsJob, type CreditAlertNotificationType } from '../../jobs/job-payloads.js';

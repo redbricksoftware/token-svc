@@ -1,6 +1,6 @@
-import { TokenBudgetBlockerENUM } from '@redbricksoftware/token-svc-shared-dto/enums/tokenBudgetBlocker.enum';
-import type { CreditVerdictDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/creditCheck.dto';
-import type { CreditPolicyDTO } from '@redbricksoftware/token-svc-shared-dto/token-svc/creditPolicy.dto';
+import { TokenBudgetBlockerENUM } from '@redbricksoftware/token-svc-sdk/types';
+import type { CreditVerdictDTO } from '@redbricksoftware/token-svc-sdk/types';
+import type { CreditPolicyDTO } from '@redbricksoftware/token-svc-sdk/types';
 import type { CreditVerdict } from '../services/credit-gate.service.js';
 import type { CreditReserveResult } from '../services/credit-reservation.service.js';
 import type { ResolvedCreditPolicy } from '../services/credit-policy.service.js';

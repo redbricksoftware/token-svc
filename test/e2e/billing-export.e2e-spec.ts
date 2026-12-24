@@ -27,7 +27,7 @@ import { AddressInfo } from 'node:net';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
 import { GlobalExceptionFilter } from '../../src/exception.filter.js';
-import { verifyWebhookSignature } from '@redbricksoftware/token-svc-shared-dto/network';
+import { verifyWebhookSignature } from '../../src/shared/network/index.js';
 import { jsonBody } from '../helpers/jsonBody.js';
 import { seedAdminApiKey } from '../helpers/seedAdminApiKey.js';
 
