@@ -141,19 +141,8 @@ describe('Credit reservation HTTP surface (e2e, TOK-BUG-002)', () => {
    * admission by its own just-charged run.
    */
   it('recording usage with creditReservationId consumes the hold in the same txn — the org is not gated against its own just-charged run', async () => {
-    // Publish the economic rate the charge bills against (the peg is append-only,
-    // so re-asserting the same value is safe alongside other e2e files).
+    // Set the peg so recording billable usage charges credits (1 credit = 990_000 micro-cents).
     await server.post('/v1/admin/credit/peg').set('X-Admin-Key', adminKey).send({ creditValueMicroCents: '990000', effectiveFrom: '2020-01-01T00:00:00.000Z', createdBy: 'e2e-test' }).expect(201);
-    const rateDraft = await server
-      .post('/v1/admin/credit/tier-rates')
-      .set('X-Admin-Key', adminKey)
-      .send({ tierKey: 'FOCUS', version: 'netout-1.0', provider: 'anthropic', modelSlug: 'claude-opus-5-6', inPerCredit: 440, outPerCredit: 88, cacheReadPerCredit: 4400, cacheWritePerCredit: 352 })
-      .expect(201);
-    await server
-      .post(`/v1/admin/credit/tier-rates/${jsonBody<{ id: string }>(rateDraft).id}/publish`)
-      .set('X-Admin-Key', adminKey)
-      .send({ publishedBy: 'e2e-admin' })
-      .expect(201);
 
     /** A fresh PREPAID org with a 100-credit allotment. */
     const makeOrg = async (label: string): Promise<string> => {
@@ -171,12 +160,12 @@ describe('Credit reservation HTTP surface (e2e, TOK-BUG-002)', () => {
       const rows: Array<{ sum: string }> = await ds.query(`SELECT COALESCE(SUM(amount_credits_micro),0)::text AS sum FROM credit_reservations WHERE org_id = $1 AND status = 'held'`, [id]);
       return BigInt(rows[0].sum);
     };
-    // inPerCredit=440 is tokens PER credit: 4_400 input tokens = 10 credits.
+    // claude-opus-5-6 input = 400 micro-cents/token -> 24_750 tokens = 9_900_000 micro-cents = 10 credits at 990_000 peg.
     const charge = (id: string, extra: Record<string, unknown> = {}) =>
       server
         .post('/v1/admin/usage')
         .set('X-Admin-Key', adminKey)
-        .send({ orgId: id, name: 'agent', occurredAt: new Date().toISOString(), llm: 'anthropic', model: 'claude-opus-5-6', inputTokens: '4400', outputTokens: '0', providerSource: 'KF_TIER', tierKey: 'FOCUS', tierVersion: 'netout-1.0', ...extra })
+        .send({ orgId: id, name: 'agent', occurredAt: new Date().toISOString(), llm: 'anthropic', model: 'claude-opus-5-6', inputTokens: '24750', outputTokens: '0', ...extra })
         .expect(201);
 
     // Two identical orgs. Each holds 60 credits for a run, then that run charges

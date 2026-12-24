@@ -359,7 +359,13 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
     const post = await server.post('/v1/admin/organizations').set('X-Admin-Key', adminKey).send({ name: 'Period Close Org' }).expect(201);
     const id = jsonBody<{ id: string }>(post).id;
     await server.patch(`/v1/admin/organizations/${id}/credit/policy`).set('X-Admin-Key', adminKey).send({ billingMode: 'POSTPAID', allotmentCredits: '100' }).expect(200);
-    await app.get(DataSource).query(`INSERT INTO flow_compute_events (org_id, flow_run_id, duration_ms, credits_charged_micro, occurred_at) VALUES ($1, gen_random_uuid(), 1, 130000000, now())`, [id]);
+    await app.get(DataSource).query(
+      `INSERT INTO usage_events (org_id, occurred_at, name, model_id, model_price_id, input_tokens, output_tokens, cost_cents, credits_charged_micro, billable)
+       SELECT $1, now(), 'spend', m.id, p.id, 1, 0, 130, 130000000, true
+         FROM models m JOIN model_prices p ON p.model_id = m.id AND p.effective_to IS NULL
+        WHERE m.slug = 'claude-sonnet-5-6' LIMIT 1`,
+      [id],
+    );
     const closed = await app.get(PeriodCloseService).closeThrough(id, new Date(Date.now() + 32 * 86_400_000));
     expect(closed[0]).toMatchObject({ allotmentCredits: 100n, periodSpentCredits: 130n, overageCredits: 30n });
   });

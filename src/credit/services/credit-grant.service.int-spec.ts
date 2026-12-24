@@ -182,7 +182,13 @@ describe('negative ADJUSTMENT clawback (TOK-QUAL-005)', () => {
   it('counts spend against the balance, not just grants', async () => {
     // 100 granted, 60 already spent -> only 40 is clawable.
     await svc.grant({ orgId, source: CreditGrantSourceENUM.PROMO, amountCredits: 100n });
-    await ds.query(`INSERT INTO flow_compute_events (org_id, flow_run_id, duration_ms, credits_charged_micro, occurred_at) VALUES ($1, gen_random_uuid(), 1000, 60000000, now())`, [orgId]);
+    await ds.query(
+      `INSERT INTO usage_events (org_id, occurred_at, name, model_id, model_price_id, input_tokens, output_tokens, cost_cents, credits_charged_micro, billable)
+       SELECT $1, now(), 'spend', m.id, p.id, 1, 0, 60, 60000000, true
+         FROM models m JOIN model_prices p ON p.model_id = m.id AND p.effective_to IS NULL
+        WHERE m.slug = 'claude-sonnet-5-6' LIMIT 1`,
+      [orgId],
+    );
 
     await expect(svc.grant({ orgId, source: CreditGrantSourceENUM.ADJUSTMENT, amountCredits: -41n })).rejects.toThrow(/available: 40/);
     await expect(svc.grant({ orgId, source: CreditGrantSourceENUM.ADJUSTMENT, amountCredits: -40n })).resolves.toMatchObject({ amountCredits: -40n });

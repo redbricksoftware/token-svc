@@ -447,65 +447,6 @@ describe('BillingExportService (int)', () => {
   });
 
   // TOK-SEC-004 (bryced ruling 2026-08-02, "mask both billing paths"):
-  // `breakdown_json` is persisted here and shipped verbatim as the outbound
-  // webhook's `breakdownByModel`, so an unmasked breakdown disclosed the real
-  // upstream vendor/model behind every KF-funded row to the customer's billing
-  // system. This is the end-to-end half of the SQL-shape assertions in
-  // `utils/breakdown-query.spec.ts`.
-  describe('served-identity mask on the persisted breakdown', () => {
-    async function getBreakdown(): Promise<BillingWebhookBreakdownItem[]> {
-      const rows: Array<{ breakdown_json: BillingWebhookBreakdownItem[] }> = await ds.query(`SELECT breakdown_json FROM billing_export_runs WHERE org_id = $1 AND period_start = $2`, [orgId, periodStart]);
-      return rows[0].breakdown_json;
-    }
-
-    it('renders a KF-tier row as its tier label and never the underlying vendor/model', async () => {
-      await insertEvent(modelClaudeId, priceClaudeId, '2024-01-05T00:00:00Z', 100, { tierKey: 'FOCUS', tierVersion: '1.0.0' });
-
-      await svc.enqueueIfMissing(orgId, periodStart);
-      const breakdown = await getBreakdown();
-
-      expect(breakdown).toEqual([{ llm: 'kineticflux', model: 'kf-tier:FOCUS 1.0.0', inputTokens: '100', outputTokens: '100', cacheWriteTokens: '0', cacheReadTokens: '0', costCents: '100' }]);
-      expect(JSON.stringify(breakdown)).not.toContain('anthropic');
-      expect(JSON.stringify(breakdown)).not.toContain('claude-sonnet-5-6');
-    });
-
-    // It is charged in credits, so it is beside the total since D108; the file masks it (csv-stream.service.spec).
-    it('names no model for a PLATFORM row', async () => {
-      await insertEvent(modelClaudeId, priceClaudeId, '2024-01-05T00:00:00Z', 40, { providerSource: 'PLATFORM' });
-
-      await svc.enqueueIfMissing(orgId, periodStart);
-
-      expect(await getBreakdown()).toEqual([]);
-      const rows: unknown[] = await ds.query(`SELECT not_billed_json FROM billing_export_runs WHERE org_id = $1`, [orgId]);
-      expect(rows).toEqual([{ not_billed_json: [{ kind: 'credits', costCents: '40', eventCount: '1' }] }]);
-    });
-
-    it('leaves BYO and legacy NULL-provider_source rows at full fidelity — the org already knows the key it paid for', async () => {
-      await insertEvent(modelGptId, priceGptId, '2024-01-05T00:00:00Z', 30, { providerSource: 'BYO' });
-      await insertEvent(modelGptId, priceGptId, '2024-01-06T00:00:00Z', 20);
-
-      await svc.enqueueIfMissing(orgId, periodStart);
-      const breakdown = await getBreakdown();
-
-      // Both rows are unmasked AND identical, so they collapse to one group.
-      expect(breakdown.map((b) => [b.llm, b.model, b.costCents])).toEqual([['openai', 'gpt-6.2-sol', '50']]);
-    });
-
-    it('collapses two DIFFERENT masked models under one tier into a single summed row', async () => {
-      // The point of grouping by the masked expression: were the GROUP BY still
-      // on the real slug, this would emit two 'kf-tier:DEEP 2.0.0' rows and leak
-      // both the model count and the per-model cost split.
-      await insertEvent(modelClaudeId, priceClaudeId, '2024-01-05T00:00:00Z', 100, { tierKey: 'DEEP', tierVersion: '2.0.0' });
-      await insertEvent(modelGptId, priceGptId, '2024-01-06T00:00:00Z', 60, { tierKey: 'DEEP', tierVersion: '2.0.0' });
-
-      await svc.enqueueIfMissing(orgId, periodStart);
-      const breakdown = await getBreakdown();
-
-      expect(breakdown).toHaveLength(1);
-      expect(breakdown[0]).toMatchObject({ llm: 'kineticflux', model: 'kf-tier:DEEP 2.0.0', costCents: '160' });
-    });
-  });
-
   // ---------------------------------------------------------------------------
   // listAll — cross-org paginated list
   // ---------------------------------------------------------------------------

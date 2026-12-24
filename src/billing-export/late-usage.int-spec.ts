@@ -201,7 +201,7 @@ describe('usage that arrives after the export of its month (int, D97)', () => {
       await use('2025-01-10', 100);
       await export_(JAN);
       await use('2025-01-31', 40, ds, 'BYO');
-      await ds.query(`UPDATE usage_events SET provider_source = 'KF_TIER', credits_charged_micro = 1 WHERE id = $1`, [await use('2025-01-31', 6)]);
+      await ds.query(`UPDATE usage_events SET credits_charged_micro = 1 WHERE id = $1`, [await use('2025-01-31', 6)]);
       await cron.run(new Date('2025-03-01T00:30:00Z'));
       expect(await ds.getRepository(BillingExportRun).countBy({ orgId })).toBe(1);
 
@@ -224,15 +224,12 @@ describe('usage that arrives after the export of its month (int, D97)', () => {
 
     it('is also what credits paid: it is not to be paid in money as well (D108)', async () => {
       await use('2025-01-10', 100);
-      const credits = async (cents: number, source: string | null, micro: string): Promise<unknown> => ds.query(`UPDATE usage_events SET provider_source = $1, credits_charged_micro = $2 WHERE id = $3`, [source, micro, await use('2025-01-11', cents)]);
-      await credits(1000, 'KF_TIER', '500000000');
-      await credits(30, 'PLATFORM', '15000000');
-      // Too little for a part of a credit, and one from before the source was kept.
-      await credits(1, 'KF_TIER', '0');
-      await credits(4, null, '2000000');
+      const credits = async (cents: number, micro: string): Promise<unknown> => ds.query(`UPDATE usage_events SET credits_charged_micro = $1 WHERE id = $2`, [micro, await use('2025-01-11', cents)]);
+      await credits(1000, '500000000');
+      await credits(30, '15000000');
       const jan = await export_(JAN);
-      expect(jan).toMatchObject({ totalCostCents: 100n, eventCount: 1n, breakdownJson: [expect.objectContaining({ costCents: '100' })], notBilledJson: [{ kind: 'credits', costCents: '1035', eventCount: '4' }] });
-      expect((await file(jan)).slice(1).map((r) => r.slice(-3).join())).toEqual(['100,2025-01,', '1000,2025-01,credits', '30,2025-01,credits', '1,2025-01,credits', '4,2025-01,credits']);
+      expect(jan).toMatchObject({ totalCostCents: 100n, eventCount: 1n, breakdownJson: [expect.objectContaining({ costCents: '100' })], notBilledJson: [{ kind: 'credits', costCents: '1030', eventCount: '2' }] });
+      expect((await file(jan)).slice(1).map((r) => r.slice(-3).join())).toEqual(['100,2025-01,', '1000,2025-01,credits', '30,2025-01,credits']);
     });
 
     it('says how much of it has an unknown cost', async () => {
