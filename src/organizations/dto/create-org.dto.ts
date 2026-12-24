@@ -1,0 +1,12 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+
+export class CreateOrgDto {
+  @ApiProperty({ required: false }) @IsOptional() @IsUUID() id?: string;
+  @ApiProperty() @IsString() @MaxLength(200) name!: string;
+  @ApiProperty({ type: [String], required: false }) @IsOptional() @IsArray() @ArrayMaxSize(20) @IsEmail({}, { each: true }) @MaxLength(254, { each: true }) emailRecipients?: string[];
+  @ApiProperty({ required: false }) @IsOptional() @IsInt() @Min(1) @Max(28) billingExportDayOfMonth?: number;
+  // ISO-4217: exactly 3 uppercase letters (e.g. "USD", "EUR") (BOC-13).
+  @ApiProperty({ required: false, example: 'USD' }) @IsOptional() @IsString() @Length(3, 3) @Matches(/^[A-Z]{3}$/) currency?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsBoolean() isActive?: boolean;
+}

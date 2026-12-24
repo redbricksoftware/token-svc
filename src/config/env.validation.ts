@@ -1,0 +1,171 @@
+import { plainToInstance } from 'class-transformer';
+import { IsIn, IsInt, IsOptional, IsString, isURL, MinLength, Min, validateSync } from 'class-validator';
+
+function isDeployedNodeEnv(nodeEnv: string): boolean {
+  return nodeEnv === 'production' || nodeEnv === 'staging';
+}
+
+export class EnvVars {
+  @IsString()
+  DATABASE_URL!: string;
+
+  @IsString()
+  REDIS_URL!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  PORT: number = 3001;
+
+  @IsIn(['development', 'test', 'staging', 'production'])
+  NODE_ENV!: string;
+
+  @IsString()
+  @MinLength(32)
+  ADMIN_BOOTSTRAP_KEY!: string;
+
+  @IsString()
+  @MinLength(32)
+  EXPORT_URL_SIGNING_KEY!: string;
+
+  @IsOptional()
+  @IsString()
+  CORS_ALLOWED_ORIGINS?: string;
+
+  @IsOptional()
+  @IsString()
+  MAILER_PROVIDER?: string;
+
+  @IsOptional()
+  @IsString()
+  AWS_REGION?: string;
+
+  @IsOptional()
+  @IsString()
+  MAIL_FROM_ADDRESS?: string;
+
+  @IsOptional()
+  @IsString()
+  WEBHOOK_HEADER_PREFIX?: string; // default 'X-TokenSvc'
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  WEBHOOK_TIMEOUT_MS?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  RECONCILER_SAMPLE_SIZE?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  CREDIT_RESERVATION_REAPER_INTERVAL_MS?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  CREDIT_RESERVATION_MAX_HOLD_MS?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  API_KEY_VERIFY_CACHE_TTL_MS?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  API_KEY_VERIFY_CACHE_MAX_ENTRIES?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  THROTTLE_ORG_RPS?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  THROTTLE_ADMIN_RPS?: number;
+
+  @IsOptional()
+  @IsString()
+  OPS_INTEGRITY_RECIPIENTS?: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  METERING_ENABLED?: string;
+
+  @IsString()
+  @MinLength(32)
+  CURSOR_SIGNING_SECRET!: string;
+
+  @IsString()
+  PUBLIC_BASE_URL!: string;
+
+  @IsOptional()
+  @IsString()
+  HOST?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  EXPORT_URL_TTL_SECONDS?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  CSV_STREAM_IDLE_TIMEOUT_MS?: number;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  OTEL_ENABLED?: string;
+
+  @IsOptional()
+  @IsString()
+  OTEL_EXPORTER_OTLP_ENDPOINT?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  OTEL_EXPORTER_OTLP_TIMEOUT?: number;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  WEBHOOK_URL_POLICY_RELAXED?: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  DATABASE_SSL?: string;
+
+  @IsOptional()
+  @IsString()
+  DATABASE_CA_CERT?: string;
+
+  @IsOptional()
+  @IsString()
+  LOG_LEVEL?: string;
+}
+
+export function validateEnv(config: Record<string, unknown>) {
+  const validated = plainToInstance(EnvVars, config, { enableImplicitConversion: true });
+  const errors = validateSync(validated, { skipMissingProperties: false });
+  if (errors.length) throw new Error(`Env validation failed: ${errors.toString()}`);
+
+  if (isDeployedNodeEnv(validated.NODE_ENV) && !isURL(validated.PUBLIC_BASE_URL, { require_tld: true, protocols: ['https'], require_protocol: true })) {
+    throw new Error(`Env validation failed: PUBLIC_BASE_URL must be an https URL with a TLD in production (got '${validated.PUBLIC_BASE_URL}')`);
+  }
+  if (isDeployedNodeEnv(validated.NODE_ENV) && (!validated.CORS_ALLOWED_ORIGINS || validated.CORS_ALLOWED_ORIGINS.trim() === '')) {
+    throw new Error('Env validation failed: CORS_ALLOWED_ORIGINS must be set in production');
+  }
+  if (validated.NODE_ENV === 'production' && validated.DATABASE_SSL === 'true' && !validated.DATABASE_CA_CERT) {
+    throw new Error('Env validation failed: DATABASE_CA_CERT must be set when DATABASE_SSL=true in production.');
+  }
+  if (isDeployedNodeEnv(validated.NODE_ENV) && validated.WEBHOOK_URL_POLICY_RELAXED === 'true') {
+    throw new Error('Env validation failed: WEBHOOK_URL_POLICY_RELAXED must not be true in production.');
+  }
+  if (validated.NODE_ENV === 'production' && validated.DATABASE_SSL !== 'true') {
+    throw new Error('Env validation failed: DATABASE_SSL must be "true" in production.');
+  }
+  return validated;
+}

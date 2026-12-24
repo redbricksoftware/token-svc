@@ -1,0 +1,68 @@
+import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AppLoggerModule } from './shared/logger.js';
+import { validateEnv } from './config/env.validation.js';
+import { DB_STATEMENT_TIMEOUT_MS, DB_CONNECT_TIMEOUT_MS } from './data-source.js';
+import { AuthModule } from './auth/auth.module.js';
+import { OrganizationsModule } from './organizations/organizations.module.js';
+import { CatalogModule } from './catalog/catalog.module.js';
+import { CreditModule } from './credit/credit.module.js';
+import { CreditPolicyModule } from './credit-policy/credit-policy.module.js';
+import { UsageModule } from './usage/usage.module.js';
+import { HealthModule } from './health/health.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { AlertsModule } from './alerts/alerts.module.js';
+import { BillingExportModule } from './billing-export/billing-export.module.js';
+import { JobsModule } from './jobs/jobs.module.js';
+import { ReconModule } from './recon/recon.module.js';
+import { BullConnection, BullConnectionModule } from './shared/bull-connection.js';
+import { RedisModule } from './shared/redis.module.js';
+import { ApiKeyThrottlerModule } from './auth/throttler/api-key-throttler.module.js';
+
+@Module({
+  imports: [
+    AppLoggerModule.forRoot({ service: 'token-svc' }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    TypeOrmModule.forRootAsync({
+      useFactory: () => ({
+        type: 'postgres',
+        url: process.env.DATABASE_URL,
+        autoLoadEntities: true,
+        synchronize: false,
+        logging: false,
+        ssl:
+          process.env.DATABASE_SSL === 'true'
+            ? {
+                rejectUnauthorized: process.env.DATABASE_CA_CERT != null,
+                ca: process.env.DATABASE_CA_CERT ? Buffer.from(process.env.DATABASE_CA_CERT, 'base64').toString('utf8') : undefined,
+              }
+            : false,
+        extra: { min: 2, max: 10, statement_timeout: DB_STATEMENT_TIMEOUT_MS, connectionTimeoutMillis: DB_CONNECT_TIMEOUT_MS },
+      }),
+    }),
+    BullModule.forRootAsync({
+      imports: [BullConnectionModule],
+      inject: [BullConnection],
+      useFactory: (redis: BullConnection) => ({ connection: redis.options() }),
+    }),
+    ScheduleModule.forRoot(),
+    RedisModule,
+    ApiKeyThrottlerModule,
+    HealthModule,
+    AuthModule,
+    OrganizationsModule,
+    CatalogModule,
+    CreditModule,
+    CreditPolicyModule,
+    UsageModule,
+    NotificationsModule,
+    AlertsModule,
+    BillingExportModule,
+    JobsModule,
+    ReconModule,
+  ],
+})
+export class AppModule {}
