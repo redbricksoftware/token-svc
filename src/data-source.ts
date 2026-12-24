@@ -10,6 +10,14 @@ import { ApiKey } from './auth/entities/api-key.entity.js';
 import { BillingExportRun } from './billing-export/entities/billing-export-run.entity.js';
 import { CreditOverage } from './credit-policy/entities/credit-overage.entity.js';
 import { CreditPricing } from './credit/entities/credit-pricing.entity.js';
+import { CreditRateCard } from './credit/entities/credit-rate-card.entity.js';
+import { Meter } from './meters/entities/meter.entity.js';
+import { MeterEvent } from './meters/entities/meter-event.entity.js';
+import { MeterRateCard } from './meters/entities/meter-rate-card.entity.js';
+import { OrgFeeSchedule } from './meters/entities/org-fee-schedule.entity.js';
+import { OrgMeterCap } from './meters/entities/org-meter-cap.entity.js';
+import { BillingTarget } from './billing-targets/entities/billing-target.entity.js';
+import { BillingSubmission } from './billing-targets/entities/billing-submission.entity.js';
 import { CreditGrantDraw } from './credit/entities/credit-grant-draw.entity.js';
 import { CreditLimitChange } from './credit/entities/credit-limit-change.entity.js';
 import { CreditMeteringChange } from './credit/entities/credit-metering-change.entity.js';
@@ -36,6 +44,14 @@ export const ENTITIES = [
   CreditAlertState,
   CreditOverage,
   CreditPricing,
+  CreditRateCard,
+  Meter,
+  MeterEvent,
+  MeterRateCard,
+  OrgFeeSchedule,
+  OrgMeterCap,
+  BillingTarget,
+  BillingSubmission,
   CreditGrant,
   CreditGrantDraw,
   CreditLimitChange,

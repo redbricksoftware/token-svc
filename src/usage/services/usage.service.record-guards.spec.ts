@@ -29,6 +29,7 @@ import type { CreditReservationService } from '../../credit-policy/services/cred
 import type { CatalogService } from '../../catalog/services/catalog.service.js';
 import type { CreditBalanceCacheService } from '../../credit/services/credit-balance-cache.service.js';
 import type { CreditPricingService } from '../../credit/services/credit-pricing.service.js';
+import type { CreditRateCardService } from '../../credit/services/credit-rate-card.service.js';
 import type { Organization } from '../../organizations/entities/organization.entity.js';
 import type { PostUsageDto } from '../dto/post-usage.dto.js';
 import { UsageEvent } from '../entities/usage-event.entity.js';
@@ -101,6 +102,7 @@ function makeHarness(): Harness {
     jobs as unknown as Queue,
     creditReservations as unknown as CreditReservationService,
     { resolveAtOrNull: jest.fn().mockResolvedValue(null) } as unknown as CreditPricingService,
+    { resolvePublished: jest.fn().mockResolvedValue(null) } as unknown as CreditRateCardService,
   );
 
   return { svc, usageEventRepo, events, creditReservations, jobs };

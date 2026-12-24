@@ -1,18 +1,18 @@
 # Standalone Deployment & Integration Guide (`@redbricksoftware/token-svc`)
 
-`@redbricksoftware/token-svc` is a standalone, MIT-licensed NestJS microservice for authoritative LLM token usage accounting, model pricing catalog, credit policies/reservations, velocity caps, and signed billing CSV/webhook exports.
+`@redbricksoftware/token-svc` is a standalone, MIT-licensed NestJS microservice for authoritative usage-based metering, rating, credit/cap ledger management, and billing submission to external platforms (CSV exports, mapped HTTP APIs, and Stripe). It is **not** a billing/invoicing platform itself.
 
 It has **zero `@kineticflux/*` dependencies**. Its companion packages are:
 
-- **TypeScript SDK & reverse-proxy helpers:** [`@redbricksoftware/token-svc-sdk`](https://github.com/redbricksoftware/token-svc-sdk)
+- **TypeScript SDK, proxy & webhook verification:** [`@redbricksoftware/token-svc-sdk`](https://github.com/redbricksoftware/token-svc-sdk)
 - **React Admin UI & hooks:** [`@redbricksoftware/token-svc-ui`](https://github.com/redbricksoftware/token-svc-ui)
 
 ---
 
-## 1. Docker Quickstart (Turnkey Postgres + Redis + `token-svc`)
+## 1. Docker Quickstart (Postgres + Redis + `token-svc`)
 
 ```bash
-export ADMIN_BOOTSTRAP_KEY=$(openssl rand -hex 24)
+export ADMIN_BOOTSTRAP_KEY=tok_admin_$(openssl rand -hex 24)
 export EXPORT_URL_SIGNING_KEY=$(openssl rand -hex 24)
 export CURSOR_SIGNING_SECRET=$(openssl rand -hex 24)
 
@@ -25,83 +25,86 @@ The production `Dockerfile` uses a multi-stage `node:22-slim` build, runs as non
 
 ---
 
-## 2. Required Environment Variables
+## 2. Environment Variables
 
 | Variable | Description |
 | --- | --- |
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | PostgreSQL connection (migrations-only, `synchronize: false`) |
-| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | Redis connection for BullMQ queues and throttling |
+| `DATABASE_URL` | PostgreSQL connection URL (migrations-only, `synchronize: false`) |
+| `REDIS_URL` | Redis connection URL for BullMQ queues, rate limiting, and cron leader election |
 | `PUBLIC_BASE_URL` | External URL used when generating signed CSV download URLs |
-| `ADMIN_BOOTSTRAP_KEY` | Initial admin API key seeded on boot (min 32 chars) |
+| `ADMIN_BOOTSTRAP_KEY` | Initial admin API key seeded on boot (min 32 chars, `tok_admin_*`) |
 | `EXPORT_URL_SIGNING_KEY` | Secret used to sign billing export CSV download URLs (min 32 chars) |
 | `CURSOR_SIGNING_SECRET` | Secret used to sign pagination cursors (min 32 chars) |
-| `WEBHOOK_HEADER_PREFIX` | Optional outbound webhook signature header prefix (default `X-TokenSvc`) |
+| `WEBHOOK_HEADER_PREFIX` | Outbound webhook signature header prefix (default `X-TokenSvc`) |
+| `STRIPE_SECRET_KEY` | Optional server-side fallback API key for `STRIPE` billing targets when not set per target |
+| `CORS_ALLOWED_ORIGINS` | Allowed CORS origins |
+| `METERING_ENABLED` | Enable/disable metering (`true` by default) |
+| `THROTTLE_ORG_RPS` / `THROTTLE_ADMIN_RPS` | Per-key rate limits (default `100` / `10`) |
+| `DATABASE_SSL`, `DATABASE_CA_CERT` | Production Postgres TLS settings |
+| `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional OpenTelemetry tracing |
 
-See `.env.example` for optional tuning (OTel tracing, SES email, reconciler settings).
-
----
-
-## 3. Architecture & Wire Contract
-
-- All NestJS `@nestjs/swagger` / `class-validator` / `class-transformer` DTO classes live in `src/dto/` and `implements` the pure TypeScript interfaces exported by `@redbricksoftware/token-svc-sdk/types`.
-- SSRF / webhook HMAC network helpers live in `src/shared/network/` and `src/shared/validators/isPublicUrl.validator.ts`.
-- Authentication:
-  - Public: `GET /healthz`, `GET /readyz`
-  - Org-scoped (`Authorization: Bearer tok_live_*`): `POST /v1/usage`, `GET /v1/organizations/:orgId/credit/balance`, `POST /v1/organizations/:orgId/credit/estimate`
-  - Admin-scoped (`X-Admin-Key: tok_admin_*`): `/v1/admin/*`
+See `.env.example` for the full list including mailer settings.
 
 ---
 
-## 4. Integrating with Your App
+## 3. Database Migrations (`synchronize: false`)
 
-### Backend SDK (`@redbricksoftware/token-svc-sdk`)
-
-```ts
-import { createTokenSvcClient } from '@redbricksoftware/token-svc-sdk';
-
-const tokens = createTokenSvcClient({
-  baseUrl: process.env.TOKEN_SVC_URL!,
-  adminKey: process.env.TOKEN_SVC_ADMIN_KEY!,
-});
-```
-
-### Reverse Proxy for Browser UIs (`@redbricksoftware/token-svc-sdk/proxy`)
-
-Do **not** expose `tok_admin_*` keys to browsers. Mount an authenticated reverse proxy in front of `token-svc`:
-
-```ts
-// Express / NestJS / Fastify (raw)
-import { createNodeProxyHandler } from '@redbricksoftware/token-svc-sdk/proxy';
-
-app.use(
-  '/admin/token-svc',
-  requireAdmin,
-  createNodeProxyHandler({
-    baseUrl: process.env.TOKEN_SVC_URL!,
-    apiKey: process.env.TOKEN_SVC_ADMIN_KEY!,
-    stripPrefix: '/admin/token-svc',
-  }),
-);
-```
-
-For Next.js App Router / Remix / Hono / Edge, use `createFetchProxyHandler` from `@redbricksoftware/token-svc-sdk/proxy`.
-
-### Admin UI (`@redbricksoftware/token-svc-ui`)
-
-- Non-Tailwind hosts: `import '@redbricksoftware/token-svc-ui/styles.css';` (preflight-free).
-- Tailwind hosts: scan `node_modules/@redbricksoftware/token-svc-ui/dist`.
-- Mount `<TokenSvcProvider config={{ baseUrl: '/admin/token-svc', apiStyle: 'direct', auth, onError }}>`.
+| Migration | Schema |
+| --- | --- |
+| `1700000000000-initial-schema` | Orgs, API keys, LLM/model catalog, prices, usage events, credit policies/grants/reservations, billing exports |
+| `1700000000001-seed-catalog` | Initial LLM/model catalog seed |
+| `1700000000002-credit-rate-cards` | `credit_rate_cards` + `usage_events.credit_rate_card_id` |
+| `1700000000003-meters-fees-and-rating` | `meters`, `meter_events`, `meter_rate_cards`, `org_fee_schedules` |
+| `1700000000004-meter-caps-and-billing-targets` | `org_meter_caps`, `billing_targets`, `billing_submissions` |
 
 ---
 
-## 5. Local Development & Verification
+## 4. Exact Precision Invariants (`bigint`, Zero Floats)
+
+- **Quantities (micro-units):** `1 = 1_000_000n` (`parseDecimalToMicro` / `formatMicroToDecimal`). Fractional usage like `0.1` seats/outcomes or `1.5` hours stores and aggregates with zero IEEE-754 drift.
+- **Prices (micro-cents):** `1 ¢ = 1_000_000n µ¢`.
+- **Credits (micro-credits):** `1 credit = 1_000_000n µ-credits`.
+- **Rounding:** Half-up integer division via `roundDiv` across rating, credit conversion, and UI display.
+
+---
+
+## 5. REST API Map
+
+- **Public:** `GET /healthz`, `GET /readyz`, `GET /v1/credit/rate-cards`
+- **Org-scoped (`Authorization: Bearer tok_live_*`):**
+  - Token usage: `POST /v1/usage`, `POST /v1/usage/batch`
+  - Meter usage: `POST /v1/meter-events`, `POST /v1/meter-events/batch`
+  - Credits & caps: `GET /v1/organizations/:orgId/credit/balance`, `POST /v1/organizations/:orgId/credit/estimate`, `POST /v1/meters/:meterSlug/check`
+- **Admin-scoped (`X-Admin-Key: tok_admin_*`):**
+  - Usage: `POST /v1/admin/usage`, `POST /v1/admin/usage/batch`, `GET /v1/admin/usage/:orgId/rollups`, `GET /v1/admin/usage/:orgId/breakdown`, `GET /v1/admin/cost/cross-org-summary`
+  - Credit peg, rate cards & recon: `GET|POST /v1/admin/credit/peg`, `GET|POST /v1/admin/credit/rate-cards`, `GET|PATCH|DELETE /v1/admin/credit/rate-cards/:id`, `POST .../publish|retire`, `GET .../margin-readout`, `GET /v1/admin/credit/reconciliation`
+  - Credit grants: `GET|POST /v1/admin/organizations/:orgId/credit/grants`
+  - Meters & rating: `GET|POST /v1/admin/meters`, `PATCH /v1/admin/meters/:id`, `GET|POST /v1/admin/meters/:meterId/rate-cards`, `POST /v1/admin/meters/rate-cards/:id/publish|retire|simulate`
+  - Org meter events, fees & caps: `POST /v1/admin/meter-events`, `POST /v1/admin/meter-events/batch`, `GET /v1/admin/organizations/:orgId/meter-events`, `POST .../meter-events/:eventId/void`, `GET .../rating-summary`, `GET|POST|PATCH|DELETE .../fee-schedules`, `GET|POST|PATCH|DELETE .../meter-caps`, `POST .../meters/:meterSlug/check`
+  - Billing targets & submissions: `GET|POST /v1/admin/billing-targets`, `GET|PATCH|DELETE /v1/admin/billing-targets/:id`, `POST .../preview|submit`, `GET /v1/admin/billing-submissions` (cursor-paginated), `GET /v1/admin/billing-submissions/:id/csv`, `POST /v1/admin/billing-submissions/:id/replay`
+
+---
+
+## 6. Billing Submission Adapters
+
+All adapters run off the same declarative `OrgPeriodRatingSummaryDTO` with **zero `eval`**:
+
+1. **`CSV_TEMPLATE`:** Configurable delimiter, header row toggle, column ordering, transforms, and OWASP CSV formula escaping (`=`, `+`, `-`, `@`, `\t`, `\r`).
+2. **`HTTP_MAPPED`:** Declarative header + line-item field mapping and transforms, custom static headers, `fetchPinned` SSRF protection, 512-char error body capture, and auth modes `NONE`, `BEARER`, `API_KEY_HEADER`, `HMAC`, and `BASIC`.
+3. **`STRIPE`:** Submission-only adapter targeting Stripe Billing Meters (`/v1/billing/meter_events`) and Invoice Items (`/v1/invoiceitems`) with idempotency keys, `fetchPinned`, and dry-run preview. Fractional `quantityDecimal` values (e.g. `0.1`, `1.5`) are sent verbatim unless `valueScale > 1` is configured for integer-only Stripe meters.
+
+Secrets (`authSecret`, `apiKey`) are redacted on reads and preserved across updates when omitted. `BillingTargetsCron` is leader-elected via Redis and fans out global targets (`orgId === null`) across active orgs with per-org error isolation.
+
+---
+
+## 7. Local Development & Verification
 
 ```bash
 npm install
 npm run typecheck
 npm run build
 npm run lint
-npm test
+NODE_OPTIONS=--experimental-vm-modules npm test
 npm run test:int   # requires Docker (testcontainers)
 npm run test:e2e   # requires Docker (testcontainers)
 npm run audit:gate

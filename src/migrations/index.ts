@@ -1,4 +1,13 @@
 import { InitialSchema1700000000000 } from './1700000000000-initial-schema.js';
 import { SeedCatalog1700000000001 } from './1700000000001-seed-catalog.js';
+import { CreditRateCards1700000000002 } from './1700000000002-credit-rate-cards.js';
+import { MetersFeesAndRating1700000000003 } from './1700000000003-meters-fees-and-rating.js';
+import { MeterCapsAndBillingTargets1700000000004 } from './1700000000004-meter-caps-and-billing-targets.js';
 
-export const MIGRATIONS = [InitialSchema1700000000000, SeedCatalog1700000000001];
+export const MIGRATIONS = [
+  InitialSchema1700000000000,
+  SeedCatalog1700000000001,
+  CreditRateCards1700000000002,
+  MetersFeesAndRating1700000000003,
+  MeterCapsAndBillingTargets1700000000004,
+];

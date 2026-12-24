@@ -16,6 +16,8 @@ import { HealthModule } from './health/health.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { AlertsModule } from './alerts/alerts.module.js';
 import { BillingExportModule } from './billing-export/billing-export.module.js';
+import { BillingTargetsModule } from './billing-targets/billing-targets.module.js';
+import { MetersModule } from './meters/meters.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { ReconModule } from './recon/recon.module.js';
 import { BullConnection, BullConnectionModule } from './shared/bull-connection.js';
@@ -61,6 +63,8 @@ import { ApiKeyThrottlerModule } from './auth/throttler/api-key-throttler.module
     NotificationsModule,
     AlertsModule,
     BillingExportModule,
+    MetersModule,
+    BillingTargetsModule,
     JobsModule,
     ReconModule,
   ],

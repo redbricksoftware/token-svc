@@ -1,7 +1,7 @@
-import { Body, Controller, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiOperation, ApiQuery, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditGrantSourceENUM, type PageResultDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { CreditGrantService } from '../services/credit-grant.service.js';
@@ -40,6 +40,27 @@ import { CreateCreditGrantDTO, CreditGrantRowDTO, toCreditGrantDTO } from '../dt
 @Controller('v1/admin/organizations/:orgId/credit')
 export class AdminCreditGrantController {
   constructor(private readonly grants: CreditGrantService) {}
+
+  @Get('grants')
+  @ApiOperation({ summary: 'List credit grants and adjustments for an organization (newest first, cursor-paginated).' })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'cursor', required: false, type: String })
+  async list(
+    @Param('orgId', new ParseUUIDPipe()) orgId: string,
+    @Query('limit') limitRaw?: string,
+    @Query('cursor') cursor?: string,
+  ): Promise<PageResultDTO<CreditGrantRowDTO>> {
+    let limit: number | undefined;
+    if (limitRaw !== undefined) {
+      const parsed = Number(limitRaw);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new BadRequestException('limit must be a positive finite number');
+      }
+      limit = parsed;
+    }
+    const page = await this.grants.listForOrg(orgId, { limit, cursor });
+    return { items: page.items.map(toCreditGrantDTO), nextCursor: page.nextCursor };
+  }
 
   @Post('grants')
   @ApiOperation({ summary: "Issue (or claw back, via a negative amount) an ops credit grant for an org. source is always ADJUSTMENT; provenance is metadata.kind='OPS_ADJUSTMENT'." })

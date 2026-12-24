@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsDefined, IsUUID } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsDefined, IsInt, IsNumberString, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
 /**
  * TOK-BUG-002 — request body for POST .../credit/release and .../credit/consume.
@@ -10,4 +10,20 @@ export class ReleaseCreditDto {
   @IsDefined()
   @IsUUID()
   reservationId!: string;
+}
+
+export class ConsumeCreditDto extends ReleaseCreditDto {
+  @ApiPropertyOptional({ type: 'string', description: 'Optional actual settled amount in micro-credits; unused hold delta is released atomically.' })
+  @IsOptional()
+  @IsNumberString({ no_symbols: true })
+  actualCreditsMicro?: string;
+}
+
+export class ExtendCreditDto extends ReleaseCreditDto {
+  @ApiPropertyOptional({ type: 'number', minimum: 1000, maximum: 86_400_000, description: 'Optional custom TTL in ms (clamped to [1000, 86400000]).' })
+  @IsOptional()
+  @IsInt()
+  @Min(1000)
+  @Max(86_400_000)
+  ttlMs?: number;
 }

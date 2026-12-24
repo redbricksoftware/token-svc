@@ -1,8 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
-import { CreditCapWindowENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { BillingModeENUM, CreditCapWindowENUM, type CreditCapWarningDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { UsageEvent } from '../../usage/entities/usage-event.entity.js';
 import { CreditReservation } from '../../credit/entities/credit-reservation.entity.js';
 import { CreditLedgerService } from '../../credit/services/credit-ledger.service.js';
@@ -19,6 +18,8 @@ export interface CreditVerdict {
   canProceed: boolean;
   blockedBy: 'CREDITS' | null;
   boundWindow: CreditCapWindowENUM | null;
+  softCapExceeded: boolean;
+  warnings: CreditCapWarningDTO[];
   billingMode: BillingModeENUM;
   allotmentCredits: bigint;
   grantedCredits: bigint;
@@ -62,10 +63,44 @@ export class CreditGateService {
     return BigInt(h?.sum ?? '0');
   }
 
-  private async windowUsedCredits(orgId: string, start: Date, end: Date): Promise<bigint> {
+  async windowUsedCredits(orgId: string, start: Date, end: Date): Promise<bigint> {
     const spent = await this.spentMicroBetween(orgId, start, end);
     const held = await this.windowHeldMicro(orgId, start, end);
     return floorToWholeCredits(spent + held);
+  }
+
+  async evaluateVelocityWarnings(
+    orgId: string,
+    caps: VelocityCaps & { dailyWarningCredits?: bigint | null; weeklyWarningCredits?: bigint | null },
+    at: Date,
+  ): Promise<CreditCapWarningDTO[]> {
+    const warnings: CreditCapWarningDTO[] = [];
+    const { day, week } = resolveVelocityWindows(at);
+    const dailyWarn = normalizeCap(caps.dailyWarningCredits);
+    const weeklyWarn = normalizeCap(caps.weeklyWarningCredits);
+    if (dailyWarn !== null) {
+      const used = await this.windowUsedCredits(orgId, day.start, day.end);
+      if (used >= dailyWarn) {
+        warnings.push({
+          kind: 'DAILY_WARNING',
+          window: 'DAY',
+          used: used.toString(),
+          limit: dailyWarn.toString(),
+        });
+      }
+    }
+    if (weeklyWarn !== null) {
+      const used = await this.windowUsedCredits(orgId, week.start, week.end);
+      if (used >= weeklyWarn) {
+        warnings.push({
+          kind: 'WEEKLY_WARNING',
+          window: 'WEEK',
+          used: used.toString(),
+          limit: weeklyWarn.toString(),
+        });
+      }
+    }
+    return warnings;
   }
 
   private async evaluateVelocityWindows(orgId: string, caps: VelocityCaps, at: Date): Promise<{ day: boolean; week: boolean }> {
@@ -101,17 +136,36 @@ export class CreditGateService {
     const configured = metering === CreditMeteringENUM.METERED;
 
     const windows = configured && hasVelocityCaps(policy) ? await this.evaluateVelocityWindows(orgId, policy, at) : { day: false, week: false };
+    const warnings: CreditCapWarningDTO[] =
+      configured && (policy.dailyWarningCredits !== null || policy.weeklyWarningCredits !== null)
+        ? await this.evaluateVelocityWarnings(orgId, policy, at)
+        : [];
     const effectiveLimitMicro = effectiveLimitCredits * MICRO_CREDITS_PER_CREDIT;
     const periodBreached = configured && allowance !== null && spentMicro + heldMicro >= effectiveLimitMicro;
     const canProceed = !periodBreached && !windows.day && !windows.week;
+    const allotment = periodAllotment(policy, balance);
+    if (configured && allotment > 0n) {
+      for (const pct of policy.thresholdPercents) {
+        if (spentCredits * 100n >= BigInt(pct) * allotment) {
+          warnings.push({
+            kind: 'PERIOD_THRESHOLD',
+            window: 'PERIOD',
+            used: spentCredits.toString(),
+            limit: allotment.toString(),
+          });
+        }
+      }
+    }
 
     return {
       configured,
       canProceed,
       blockedBy: canProceed ? null : 'CREDITS',
       boundWindow: canProceed ? null : pickBoundWindow({ day: windows.day, week: windows.week, period: periodBreached }),
+      softCapExceeded: warnings.length > 0,
+      warnings,
       billingMode: policy.billingMode,
-      allotmentCredits: periodAllotment(policy, balance),
+      allotmentCredits: allotment,
       grantedCredits,
       spentCredits,
       remainingCredits,

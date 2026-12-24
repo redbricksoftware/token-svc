@@ -1,11 +1,17 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpException, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import type { DailyUsageRollupResponseDTO, UsageBreakdownResponseDTO } from '@redbricksoftware/token-svc-sdk/types';
+import type {
+  BatchUsageItemResultDTO,
+  BatchUsageResponseDTO,
+  DailyUsageRollupResponseDTO,
+  UsageBreakdownResponseDTO,
+} from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { centsToUsdString } from '../../shared/money.helpers.js';
 import { PostAdminUsageDto } from '../dto/post-admin-usage.dto.js';
+import { PostAdminUsageBatchDto } from '../dto/post-usage-batch.dto.js';
 import { UsageAggregationService } from '../services/usage-aggregation.service.js';
 import { UsageService } from '../services/usage.service.js';
 
@@ -37,6 +43,43 @@ export class AdminUsageController {
       creditsChargedMicro: event.creditsChargedMicro.toString(),
       creditHoldStatus: creditHoldStatus ?? null,
     };
+  }
+
+  @Post('batch')
+  @ApiOperation({ summary: 'Record a batch of up to 100 usage events on behalf of orgs (admin-auth).' })
+  @ApiResponse({ status: 201 })
+  async postBatch(@Body() dto: PostAdminUsageBatchDto): Promise<BatchUsageResponseDTO> {
+    const results: BatchUsageItemResultDTO[] = [];
+    let succeededCount = 0;
+    let failedCount = 0;
+    for (let index = 0; index < dto.events.length; index++) {
+      const item = dto.events[index];
+      try {
+        const data = await this.post(item);
+        results.push({ index, ok: true, data: data as unknown as Extract<BatchUsageItemResultDTO, { ok: true }>['data'] });
+        succeededCount++;
+      } catch (err) {
+        const status = err instanceof HttpException ? err.getStatus() : 500;
+        const resp = err instanceof HttpException ? err.getResponse() : null;
+        const message =
+          typeof resp === 'string'
+            ? resp
+            : typeof resp === 'object' && resp !== null && 'message' in resp
+              ? Array.isArray((resp as { message: unknown }).message)
+                ? (resp as { message: string[] }).message.join('; ')
+                : String((resp as { message: unknown }).message)
+              : err instanceof Error
+                ? err.message
+                : 'Internal server error';
+        const code =
+          typeof resp === 'object' && resp !== null && 'code' in resp && typeof (resp as { code: unknown }).code === 'string'
+            ? (resp as { code: string }).code
+            : `HTTP_${status}`;
+        results.push({ index, ok: false, status, code, message });
+        failedCount++;
+      }
+    }
+    return { succeededCount, failedCount, results };
   }
 
   private validateDateRange(from: string, to: string): void {

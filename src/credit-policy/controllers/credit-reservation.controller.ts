@@ -5,7 +5,7 @@ import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { CreditReservationService } from '../services/credit-reservation.service.js';
 import { ReserveCreditDto } from '../dto/reserve-credit.dto.js';
-import { ReleaseCreditDto } from '../dto/release-credit.dto.js';
+import { ConsumeCreditDto, ExtendCreditDto, ReleaseCreditDto } from '../dto/release-credit.dto.js';
 import { ReserveCreditResponseDTO } from '../dto/reserve-credit-response.dto.js';
 import { toCreditReserveResponseDTO } from '../shared/serializers.js';
 
@@ -52,8 +52,8 @@ export class CreditReservationController {
     status: 200,
     description: "{ consumed, status } — status 'expired' (TOK-BUG-012) means the reaper reclaimed this hold before the charge landed: the capacity was freed and may already be re-reserved, so re-gate instead of treating it as a duplicate call.",
   })
-  consume(@Param('orgId', new ParseUUIDPipe()) orgId: string, @Body() dto: ReleaseCreditDto) {
-    return this.reservations.consume(orgId, dto.reservationId);
+  consume(@Param('orgId', new ParseUUIDPipe()) orgId: string, @Body() dto: ConsumeCreditDto) {
+    return this.reservations.consume(orgId, dto.reservationId, dto.actualCreditsMicro);
   }
 
   @Post('extend')
@@ -64,7 +64,7 @@ export class CreditReservationController {
     description:
       "{ extended, status, expiresAt } — call this on an interval shorter than CREDIT_RESERVATION_MAX_HOLD_MS for any run whose admission→charge window can exceed it, or the reaper will reclaim a LIVE hold. status 'expired' means it already did.",
   })
-  extend(@Param('orgId', new ParseUUIDPipe()) orgId: string, @Body() dto: ReleaseCreditDto) {
-    return this.reservations.extend(orgId, dto.reservationId);
+  extend(@Param('orgId', new ParseUUIDPipe()) orgId: string, @Body() dto: ExtendCreditDto) {
+    return this.reservations.extend(orgId, dto.reservationId, new Date(), dto.ttlMs);
   }
 }

@@ -1,12 +1,14 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpException, Post, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
+import type { BatchUsageItemResultDTO, BatchUsageResponseDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { CurrentOrg } from '../../auth/decorators/current-org.decorator.js';
 import { OrgApiKeyGuard } from '../../auth/guards/org-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { centsToUsdString } from '../../shared/money.helpers.js';
 import { getAllPeriodStarts, PeriodType } from '../../shared/period.helpers.js';
 import { UsageRollup } from '../entities/usage-rollup.entity.js';
+import { PostUsageBatchDto } from '../dto/post-usage-batch.dto.js';
 import { PostUsageDto } from '../dto/post-usage.dto.js';
 import { UsageService } from '../services/usage.service.js';
 
@@ -46,6 +48,43 @@ export class UsageController {
       // undefined off a key JSON silently dropped.
       creditHoldStatus: creditHoldStatus ?? null,
     };
+  }
+
+  @Post('batch')
+  @ApiOperation({ summary: 'Record a batch of up to 100 usage events with per-item success/error results.' })
+  @ApiResponse({ status: 201 })
+  async postBatch(@CurrentOrg() orgId: string, @Body() dto: PostUsageBatchDto): Promise<BatchUsageResponseDTO> {
+    const results: BatchUsageItemResultDTO[] = [];
+    let succeededCount = 0;
+    let failedCount = 0;
+    for (let index = 0; index < dto.events.length; index++) {
+      const item = dto.events[index];
+      try {
+        const data = await this.post(orgId, item);
+        results.push({ index, ok: true, data: data as Extract<BatchUsageItemResultDTO, { ok: true }>['data'] });
+        succeededCount++;
+      } catch (err) {
+        const status = err instanceof HttpException ? err.getStatus() : 500;
+        const resp = err instanceof HttpException ? err.getResponse() : null;
+        const message =
+          typeof resp === 'string'
+            ? resp
+            : typeof resp === 'object' && resp !== null && 'message' in resp
+              ? Array.isArray((resp as { message: unknown }).message)
+                ? (resp as { message: string[] }).message.join('; ')
+                : String((resp as { message: unknown }).message)
+              : err instanceof Error
+                ? err.message
+                : 'Internal server error';
+        const code =
+          typeof resp === 'object' && resp !== null && 'code' in resp && typeof (resp as { code: unknown }).code === 'string'
+            ? (resp as { code: string }).code
+            : `HTTP_${status}`;
+        results.push({ index, ok: false, status, code, message });
+        failedCount++;
+      }
+    }
+    return { succeededCount, failedCount, results };
   }
 }
 

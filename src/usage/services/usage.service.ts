@@ -6,7 +6,9 @@ import { Queue } from 'bullmq';
 import { DataSource, Repository } from 'typeorm';
 import { CatalogService, UnpricedModelError } from '../../catalog/services/catalog.service.js';
 import { MICRO_CREDITS_PER_CREDIT, roundDiv } from '../../credit/shared/credit.helpers.js';
+import { creditsChargedMicro as rateCardCreditsChargedMicro } from '../../credit/services/credit-conversion.service.js';
 import { CreditPricingService } from '../../credit/services/credit-pricing.service.js';
+import { CreditRateCardService } from '../../credit/services/credit-rate-card.service.js';
 import { EvaluateCreditThresholdsJob } from '../../jobs/job-payloads.js';
 import { JOB_NAMES, QUEUE_NAME } from '../../jobs/queue.constants.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
@@ -127,6 +129,7 @@ export class UsageService {
     @InjectQueue(QUEUE_NAME) private readonly jobs: Queue,
     private readonly creditReservations: CreditReservationService,
     private readonly creditPricing: CreditPricingService,
+    private readonly rateCards: CreditRateCardService,
   ) {}
 
   /**
@@ -267,16 +270,30 @@ export class UsageService {
     const periods = getAllPeriodStarts(occurredAt);
 
     let creditsChargedMicro = 0n;
+    let creditRateCardId: string | null = null;
     let billable = true;
     let waivedReason: string | null = null;
 
     if (creditCtx?.billable === false) {
       billable = false;
       waivedReason = creditCtx.waivedReason ?? 'WAIVED';
-    } else if (costCents !== null) {
-      const peg = await this.creditPricing.resolveAtOrNull(occurredAt);
-      if (peg !== null && peg > 0n) {
-        creditsChargedMicro = roundDiv(costCents * MICROS_PER_CENT * MICRO_CREDITS_PER_CREDIT, peg);
+    } else {
+      const rateCard = await this.rateCards.resolvePublished({
+        slug: dto.rateCardSlug,
+        llmSlug: dto.llm,
+        modelSlug: dto.model,
+      });
+      if (dto.rateCardSlug && !rateCard) {
+        throw new BadRequestException(`published credit rate card '${dto.rateCardSlug}' not found`);
+      }
+      if (rateCard) {
+        creditsChargedMicro = rateCardCreditsChargedMicro(tokens, rateCard);
+        creditRateCardId = rateCard.id;
+      } else if (costCents !== null) {
+        const peg = await this.creditPricing.resolveAtOrNull(occurredAt);
+        if (peg !== null && peg > 0n) {
+          creditsChargedMicro = roundDiv(costCents * MICROS_PER_CENT * MICRO_CREDITS_PER_CREDIT, peg);
+        }
       }
     }
 
@@ -347,6 +364,7 @@ export class UsageService {
             idempotencyKey: dto.idempotencyKey ?? null,
             metadata: dto.metadata ?? null,
             creditsChargedMicro,
+            creditRateCardId,
             billable,
             waivedReason,
           }),

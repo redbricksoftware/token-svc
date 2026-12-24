@@ -155,6 +155,7 @@ export interface CreditConsumeResult {
    * as a benign duplicate.
    */
   status: 'consumed' | 'expired' | 'noop';
+  releasedDeltaMicro?: string;
 }
 
 export interface CreditExtendResult {
@@ -427,9 +428,11 @@ export class CreditReservationService {
    * (as before) hid a live over-cap charge behind the same response a harmless
    * double-consume produces.
    */
-  async consume(orgId: string, reservationId: string): Promise<CreditConsumeResult> {
-    const { consumed, status } = await this.ds.transaction((em) => this.consumeIn(em, orgId, reservationId));
-    return { consumed, status };
+  async consume(orgId: string, reservationId: string, actualCreditsMicro?: string): Promise<CreditConsumeResult> {
+    const { consumed, status, releasedDeltaMicro } = await this.ds.transaction((em) =>
+      this.consumeIn(em, orgId, reservationId, actualCreditsMicro),
+    );
+    return { consumed, status, ...(releasedDeltaMicro !== undefined ? { releasedDeltaMicro } : {}) };
   }
 
   /**
@@ -448,14 +451,37 @@ export class CreditReservationService {
    * `admittedAt` is when the consumed hold was made. The charge records it, because
    * the overage limit of that moment is the one that let it through.
    */
-  async consumeIn(em: EntityManager, orgId: string, reservationId: string): Promise<CreditConsumeResult & { admittedAt?: Date }> {
+  async consumeIn(
+    em: EntityManager,
+    orgId: string,
+    reservationId: string,
+    actualCreditsMicro?: string,
+  ): Promise<CreditConsumeResult & { admittedAt?: Date }> {
     const reservation = await em.getRepository(CreditReservation).createQueryBuilder('r').setLock('pessimistic_write').where('r.id = :id AND r.orgId = :orgId', { id: reservationId, orgId }).getOne();
     if (!reservation) return { consumed: false, status: 'noop' };
     if (reservation.status === 'expired') return { consumed: false, status: 'expired' };
     if (reservation.status !== 'held') return { consumed: false, status: 'noop' };
+
+    let releasedDeltaMicro: string | undefined;
+    if (actualCreditsMicro !== undefined) {
+      if (!/^\d+$/.test(actualCreditsMicro)) {
+        throw new BadRequestException('actualCreditsMicro must be a non-negative integer string');
+      }
+      const actual = BigInt(actualCreditsMicro);
+      const held = reservation.amountCreditsMicro;
+      const delta = held > actual ? held - actual : 0n;
+      reservation.amountCreditsMicro = actual;
+      releasedDeltaMicro = delta.toString();
+    }
+
     reservation.status = 'consumed';
     await em.getRepository(CreditReservation).save(reservation);
-    return { consumed: true, status: 'consumed', admittedAt: reservation.createdAt };
+    return {
+      consumed: true,
+      status: 'consumed',
+      admittedAt: reservation.createdAt,
+      ...(releasedDeltaMicro !== undefined ? { releasedDeltaMicro } : {}),
+    };
   }
 
   /**
@@ -473,7 +499,8 @@ export class CreditReservationService {
    * The new expiry runs through the same min(periodEnd, now + TTL) derivation as
    * reserve(), so no heartbeat can push a hold past the period it gates.
    */
-  async extend(orgId: string, reservationId: string, at: Date = new Date()): Promise<CreditExtendResult> {
+  async extend(orgId: string, reservationId: string, at: Date = new Date(), ttlMs?: number): Promise<CreditExtendResult> {
+    const effectiveTtl = ttlMs === undefined ? this.maxHoldMs : Math.min(Math.max(Math.trunc(ttlMs), 1_000), 86_400_000);
     return this.ds.transaction(async (em) => {
       const reservation = await em.getRepository(CreditReservation).createQueryBuilder('r').setLock('pessimistic_write').where('r.id = :id AND r.orgId = :orgId', { id: reservationId, orgId }).getOne();
       if (!reservation) return { extended: false, status: 'noop', expiresAt: null };
@@ -482,7 +509,7 @@ export class CreditReservationService {
       if (reservation.status === 'expired') return { extended: false, status: 'expired', expiresAt: null };
       if (reservation.status !== 'held') return { extended: false, status: 'noop', expiresAt: null };
 
-      reservation.expiresAt = computeReservationExpiry(at, reservation.periodEnd, this.maxHoldMs);
+      reservation.expiresAt = computeReservationExpiry(at, reservation.periodEnd, effectiveTtl);
       await em.getRepository(CreditReservation).save(reservation);
       return { extended: true, status: 'extended', expiresAt: reservation.expiresAt };
     });

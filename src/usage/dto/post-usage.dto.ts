@@ -17,4 +17,14 @@ export class PostUsageDto extends PostUsageDTO {
   @IsOptional()
   @IsUUID()
   creditReservationId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional published credit rate card slug to convert token counts into credits.',
+    type: String,
+    maxLength: 64,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  rateCardSlug?: string;
 }

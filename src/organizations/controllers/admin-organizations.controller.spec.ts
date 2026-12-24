@@ -95,6 +95,7 @@ function makeUsageEvent(overrides: Partial<UsageEvent> = {}): UsageEvent {
     idempotencyKey: null,
     metadata: null,
     creditsChargedMicro: 0n,
+    creditRateCardId: null,
     billable: true,
     waivedReason: null,
     createdAt: new Date('2026-06-10T00:00:00.000Z'),

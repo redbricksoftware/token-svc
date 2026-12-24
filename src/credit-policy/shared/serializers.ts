@@ -20,6 +20,8 @@ export function toCreditVerdictDTO(v: CreditVerdict): CreditVerdictDTO {
     canProceed: v.canProceed,
     blockedBy: v.blockedBy === 'CREDITS' ? TokenBudgetBlockerENUM.CREDITS : v.blockedBy === 'BILLING' ? TokenBudgetBlockerENUM.BILLING : null,
     boundWindow: v.boundWindow,
+    softCapExceeded: v.softCapExceeded,
+    warnings: v.warnings,
     billingMode: v.billingMode,
     allotmentCredits: v.allotmentCredits.toString(),
     grantedCredits: v.grantedCredits.toString(),

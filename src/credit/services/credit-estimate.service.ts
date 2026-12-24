@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { CreditEstimateDTO, CreditEstimateRequestDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { CatalogService, UnpricedModelError } from '../../catalog/services/catalog.service.js';
+import { creditsChargedMicro } from './credit-conversion.service.js';
 import { CreditPricingService } from './credit-pricing.service.js';
+import { CreditRateCardService } from './credit-rate-card.service.js';
 import { MICRO_CREDITS_PER_CREDIT, roundDiv } from '../shared/credit.helpers.js';
 
 @Injectable()
@@ -9,9 +11,31 @@ export class CreditEstimateService {
   constructor(
     private readonly catalog: CatalogService,
     private readonly pricing: CreditPricingService,
+    private readonly rateCards: CreditRateCardService,
   ) {}
 
   async estimate(req: CreditEstimateRequestDTO): Promise<CreditEstimateDTO> {
+    const toTokens = (v: string | undefined): bigint => (v ? BigInt(v) : 0n);
+    const publishedCard = await this.rateCards.resolvePublished({
+      llmSlug: req.llm,
+      modelSlug: req.model,
+    });
+    if (publishedCard) {
+      const micro = creditsChargedMicro(
+        {
+          inputTokens: toTokens(req.estimate.inputTokens),
+          outputTokens: toTokens(req.estimate.outputTokens),
+          cacheReadTokens: toTokens(req.estimate.cacheReadTokens),
+          cacheWriteTokens: toTokens(req.estimate.cacheWriteTokens),
+        },
+        publishedCard,
+      );
+      return {
+        modelKnown: true,
+        estimatedCreditsMicro: micro.toString(),
+      };
+    }
+
     let price;
     try {
       const resolved = await this.catalog.resolvePriceAt(req.llm, req.model, new Date());
@@ -25,7 +49,6 @@ export class CreditEstimateService {
     const peg = await this.pricing.currentOrNull();
     if (peg === null || peg <= 0n) return { modelKnown: true, estimatedCreditsMicro: null };
 
-    const toTokens = (v: string | undefined): bigint => (v ? BigInt(v) : 0n);
     const costMicroCents =
       toTokens(req.estimate.inputTokens) * price.inputMicroCentsPerToken +
       toTokens(req.estimate.outputTokens) * price.outputMicroCentsPerToken +

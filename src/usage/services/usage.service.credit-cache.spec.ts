@@ -5,6 +5,7 @@ import type { CreditReservationService } from '../../credit-policy/services/cred
 import type { CatalogService } from '../../catalog/services/catalog.service.js';
 import type { CreditBalanceCacheService } from '../../credit/services/credit-balance-cache.service.js';
 import type { CreditPricingService } from '../../credit/services/credit-pricing.service.js';
+import type { CreditRateCardService } from '../../credit/services/credit-rate-card.service.js';
 import type { Organization } from '../../organizations/entities/organization.entity.js';
 import { getAllPeriodStarts } from '../../shared/period.helpers.js';
 import type { PostUsageDto } from '../dto/post-usage.dto.js';
@@ -68,6 +69,7 @@ function makeHarness(peg: bigint | null = 1_000_000n) {
     jobs as unknown as Queue,
     creditReservations as unknown as CreditReservationService,
     creditPricing as unknown as CreditPricingService,
+    { resolvePublished: jest.fn().mockResolvedValue(null) } as unknown as CreditRateCardService,
   );
   return { svc, usageEventRepo, creditBalanceCache };
 }

@@ -155,4 +155,28 @@ export class CreditGrantService {
     );
     return { grant, inserted: true };
   }
+
+  async listForOrg(
+    orgId: string,
+    opts: { limit?: number; cursor?: string } = {},
+  ): Promise<{ items: CreditGrant[]; nextCursor: string | null }> {
+    const limit = opts.limit == null ? 50 : Math.min(Math.max(Math.trunc(opts.limit), 1), 200);
+    const qb = this.repo.createQueryBuilder('g').where('g.orgId = :orgId', { orgId });
+    if (opts.cursor) {
+      const idx = opts.cursor.lastIndexOf('|');
+      if (idx === -1) throw new BadRequestException('invalid grants cursor');
+      const createdAtStr = opts.cursor.slice(0, idx);
+      const id = opts.cursor.slice(idx + 1);
+      const createdAt = new Date(createdAtStr);
+      if (Number.isNaN(createdAt.getTime()) || !id) throw new BadRequestException('invalid grants cursor');
+      qb.andWhere('(g.createdAt, g.id) < (:cAt, :cId)', { cAt: createdAt, cId: id });
+    }
+    qb.orderBy('g.createdAt', 'DESC').addOrderBy('g.id', 'DESC').take(limit + 1);
+    const rows = await qb.getMany();
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    const last = items[items.length - 1];
+    const nextCursor = hasMore && last ? `${last.createdAt.toISOString()}|${last.id}` : null;
+    return { items, nextCursor };
+  }
 }

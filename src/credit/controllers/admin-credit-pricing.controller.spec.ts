@@ -4,6 +4,8 @@ import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { AdminCreditPricingController } from './admin-credit-pricing.controller.js';
 import { CreditPricingService } from '../services/credit-pricing.service.js';
+import { CreditRateCardService } from '../services/credit-rate-card.service.js';
+import { CreditReconService } from '../services/credit-recon.service.js';
 
 const noopGuard: CanActivate = { canActivate: () => true };
 
@@ -17,7 +19,11 @@ describe('AdminCreditPricingController', () => {
     setPeg = jest.fn();
     const m: TestingModule = await Test.createTestingModule({
       controllers: [AdminCreditPricingController],
-      providers: [{ provide: CreditPricingService, useValue: { currentOrNull, setPeg } }],
+      providers: [
+        { provide: CreditPricingService, useValue: { currentOrNull, setPeg } },
+        { provide: CreditRateCardService, useValue: { list: jest.fn(), getById: jest.fn(), createDraft: jest.fn(), updateDraft: jest.fn(), deleteDraft: jest.fn(), publish: jest.fn(), retire: jest.fn(), marginReadout: jest.fn() } },
+        { provide: CreditReconService, useValue: { reconcile: jest.fn() } },
+      ],
     })
       .overrideGuard(AdminApiKeyGuard)
       .useValue(noopGuard)

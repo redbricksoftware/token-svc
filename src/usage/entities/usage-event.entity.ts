@@ -39,6 +39,7 @@ export class UsageEvent {
 
   // JS-level initializer keeps TypeORM's bigint transformer from coercing undefined -> null.
   @Column({ name: 'credits_charged_micro', type: 'bigint', default: '0', transformer: bigintTransformer }) creditsChargedMicro: bigint = 0n;
+  @Column({ name: 'credit_rate_card_id', type: 'uuid', nullable: true }) creditRateCardId!: string | null;
   @Column({ name: 'billable', type: 'boolean', default: true }) billable!: boolean;
   @Column({ name: 'waived_reason', type: 'varchar', length: 32, nullable: true }) waivedReason!: string | null;
 

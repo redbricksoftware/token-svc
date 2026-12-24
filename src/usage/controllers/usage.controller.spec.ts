@@ -70,4 +70,16 @@ describe('UsageController', () => {
 
     expect(result).toEqual(expect.objectContaining({ id: null, skipped: true, costCents: '0', creditHoldStatus: null }));
   });
+
+  it('postBatch returns per-item success and failure counts', async () => {
+    record
+      .mockResolvedValueOnce({ event: { id: 'evt-ok', costCents: 12n, occurredAt: new Date() } as UsageEvent, rollups: [], replayed: false })
+      .mockRejectedValueOnce(new Error('boom'));
+
+    const res = await controller.postBatch(ORG_ID, { events: [body(), body({ name: 'bad' })] });
+    expect(res.succeededCount).toBe(1);
+    expect(res.failedCount).toBe(1);
+    expect(res.results[0]).toMatchObject({ index: 0, ok: true });
+    expect(res.results[1]).toMatchObject({ index: 1, ok: false, status: 500, message: 'boom' });
+  });
 });

@@ -66,6 +66,7 @@ function classifyThresholdKind(kind: string): { type: CreditAlertNotificationTyp
   if (kind === 'OVERAGE_STARTED') return { type: 'CREDIT_OVERAGE_STARTED' };
   if (kind === 'OVERAGE_CAP') return { type: 'CREDIT_OVERAGE_CAP' };
   if (kind === OVERAGE_CLOSED) return { type: 'CREDIT_OVERAGE_CLOSED' };
+  if (kind.startsWith('DAILY_WARN_') || kind.startsWith('WEEKLY_WARN_')) return { type: 'CREDIT_VELOCITY_WARNING' };
   if (kind.startsWith('PCT_')) return { type: 'CREDIT_THRESHOLD', percent: Number(kind.slice(4)) };
   throw new Error(`unrecognized credit_alert_state.threshold_kind: ${kind}`);
 }
@@ -110,31 +111,47 @@ export class CreditThresholdEvaluatorService {
     const { periodKey } = resolveBillingPeriod(policy.billingPeriod, now);
     const verdict = await this.gate.creditVerdict(job.orgId, now);
     const allotment = verdict.allotmentCredits; // of this period: a decrease only counts from the next one
-    if (allotment <= 0n) return; // nothing to threshold against
-
-    // Denominator = allotment + in-period rollover (per decision) — distinct
-    // from creditVerdict's own grantedCredits, which sums ALL live grants
-    // (allotment + rollover + non-expiring top-ups) and is used for cutoff
-    // enforcement, not percent-of-allotment alerting.
-    const rolloverIn = await this.rolloverForPeriod(job.orgId, periodKey);
-    const denom = allotment + rolloverIn;
-    const spent = verdict.spentCredits;
+    const hasVelocityWarnings = policy.dailyWarningCredits !== null || policy.weeklyWarningCredits !== null;
+    if (allotment <= 0n && !hasVelocityWarnings) return; // nothing to threshold against
 
     const fires: Fire[] = [];
-    for (const pct of policy.thresholdPercents) {
-      // spent/denom >= pct/100  <=>  spent*100 >= pct*denom (integer-safe, no float division)
-      if (denom > 0n && spent * 100n >= BigInt(pct) * denom) {
-        fires.push({ kind: `PCT_${pct}`, type: 'CREDIT_THRESHOLD', percent: pct });
+    let denom = allotment;
+    const spent = verdict.spentCredits;
+
+    if (allotment > 0n) {
+      // Denominator = allotment + in-period rollover (per decision) — distinct
+      // from creditVerdict's own grantedCredits, which sums ALL live grants
+      // (allotment + rollover + non-expiring top-ups) and is used for cutoff
+      // enforcement, not percent-of-allotment alerting.
+      const rolloverIn = await this.rolloverForPeriod(job.orgId, periodKey);
+      denom = allotment + rolloverIn;
+
+      for (const pct of policy.thresholdPercents) {
+        // spent/denom >= pct/100  <=>  spent*100 >= pct*denom (integer-safe, no float division)
+        if (denom > 0n && spent * 100n >= BigInt(pct) * denom) {
+          fires.push({ kind: `PCT_${pct}`, type: 'CREDIT_THRESHOLD', percent: pct });
+        }
+      }
+      if (verdict.periodLimitReached) {
+        fires.push({ kind: 'CUTOFF', type: 'CREDIT_EXHAUSTED' });
+      } else if (verdict.configured && spent >= verdict.grantedCredits) {
+        // Out of credits, but not stopped: a postpaid org runs on as billed overage.
+        fires.push({ kind: 'OVERAGE_STARTED', type: 'CREDIT_OVERAGE_STARTED' });
+      }
+      if (verdict.overageCapCredits != null && verdict.periodLimitReached && verdict.blockedBy === 'CREDITS') {
+        fires.push({ kind: 'OVERAGE_CAP', type: 'CREDIT_OVERAGE_CAP' });
       }
     }
-    if (verdict.periodLimitReached) {
-      fires.push({ kind: 'CUTOFF', type: 'CREDIT_EXHAUSTED' });
-    } else if (verdict.configured && spent >= verdict.grantedCredits) {
-      // Out of credits, but not stopped: a postpaid org runs on as billed overage.
-      fires.push({ kind: 'OVERAGE_STARTED', type: 'CREDIT_OVERAGE_STARTED' });
-    }
-    if (verdict.overageCapCredits != null && verdict.periodLimitReached && verdict.blockedBy === 'CREDITS') {
-      fires.push({ kind: 'OVERAGE_CAP', type: 'CREDIT_OVERAGE_CAP' });
+
+    if (hasVelocityWarnings && verdict.warnings) {
+      const dayKey = now.toISOString().slice(0, 10);
+      for (const w of verdict.warnings) {
+        if (w.kind === 'DAILY_WARNING') {
+          fires.push({ kind: `DAILY_WARN_${dayKey}`, type: 'CREDIT_VELOCITY_WARNING' });
+        } else if (w.kind === 'WEEKLY_WARNING') {
+          fires.push({ kind: `WEEKLY_WARN_${dayKey}`, type: 'CREDIT_VELOCITY_WARNING' });
+        }
+      }
     }
 
     for (const f of fires) {
