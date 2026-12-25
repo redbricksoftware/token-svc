@@ -1,6 +1,33 @@
-# `@redbricksoftware/token-svc`
+<h1 align="center">@redbricksoftware/token-svc</h1>
 
-Standalone, MIT-licensed **usage-based metering, rating, credit/cap ledger, and billing-submission platform** (NestJS + TypeORM + PostgreSQL + Redis/BullMQ).
+<p align="center">
+  Standalone usage-based metering, rating, credit/cap ledger, and billing-submission platform for LLM tokens and generalized billable meters.
+</p>
+
+<p align="center">
+  <a href="https://github.com/redbricksoftware/token-svc/blob/main/package.json"><img src="https://img.shields.io/github/package-json/v/redbricksoftware/token-svc?color=0ea5e9&label=version" alt="Version" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/redbricksoftware/token-svc?color=22c55e" alt="License" /></a>
+  <a href="https://github.com/redbricksoftware/token-svc/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/redbricksoftware/token-svc/ci.yml?branch=main&label=build" alt="Build Status" /></a>
+  <img src="https://img.shields.io/badge/Docker-Standalone-2496ED?logo=docker&logoColor=white" alt="Docker Standalone" />
+  <a href="https://github.com/sponsors/redbricksoftware"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white" alt="Sponsor RedBrick Software" /></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/NestJS-12-E0234E?logo=nestjs&logoColor=white" alt="NestJS 12" />
+  <img src="https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white" alt="TypeScript 6" />
+  <img src="https://img.shields.io/badge/PostgreSQL-TypeORM-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL and TypeORM" />
+  <img src="https://img.shields.io/badge/Redis-BullMQ-DC382D?logo=redis&logoColor=white" alt="Redis and BullMQ" />
+  <img src="https://img.shields.io/badge/Billing-Stripe%20%7C%20HTTP%20%7C%20CSV-0d9488" alt="Billing Targets" />
+  <img src="https://img.shields.io/badge/AI%20Copilot-MCP-6366f1" alt="AI Copilot and MCP" />
+</p>
+
+<p align="center">
+  <a href="#core-capabilities">Capabilities</a> ·
+  <a href="#docker-quickstart">Docker Quickstart</a> ·
+  <a href="#ai-copilot--mcp-nestjsai--nestjsmcp">AI Copilot &amp; MCP</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#license">License</a>
+</p>
 
 It tracks, rates, and enforces caps across LLM tokens and non-token usage, then **submits rated usage to external billing platforms** — it is **not** an invoicing or payment processor itself.
 
