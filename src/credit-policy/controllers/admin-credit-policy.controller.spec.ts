@@ -24,6 +24,7 @@ describe('AdminCreditPolicyController.updatePolicy — FLUX-UX-1 C1 velocity cap
   let controller: AdminCreditPolicyController;
   let changeTerms: jest.Mock;
   let getForOrg: jest.Mock;
+  let getLatestMeteringChange: jest.Mock;
   let upsert: jest.Mock;
 
   const unconfiguredPolicy: ResolvedCreditPolicy = {
@@ -45,13 +46,14 @@ describe('AdminCreditPolicyController.updatePolicy — FLUX-UX-1 C1 velocity cap
 
   beforeEach(async () => {
     getForOrg = jest.fn().mockResolvedValue(unconfiguredPolicy);
+    getLatestMeteringChange = jest.fn().mockResolvedValue(null);
     upsert = jest.fn().mockImplementation((_org: string, partial: Record<string, unknown>) => Promise.resolve({ ...unconfiguredPolicy, ...partial, isDefault: false }));
     changeTerms = jest.fn().mockResolvedValue(unconfiguredPolicy);
     const m: TestingModule = await Test.createTestingModule({
       controllers: [AdminCreditPolicyController],
       providers: [
         { provide: CreditGateService, useValue: {} },
-        { provide: CreditPolicyService, useValue: { getForOrg, upsert } },
+        { provide: CreditPolicyService, useValue: { getForOrg, getLatestMeteringChange, upsert } },
         { provide: PeriodCloseService, useValue: { changeTerms } },
       ],
     })
@@ -110,5 +112,26 @@ describe('AdminCreditPolicyController.updatePolicy — FLUX-UX-1 C1 velocity cap
     expect(result.dailyCutoffCredits).toBe('250');
     expect(result.weeklyCutoffCredits).toBe('1000');
     expect(result.dailyWarningCredits).toBeNull();
+    expect(result.meteringReason).toBeNull();
+    expect(result.meteringChangedAt).toBeNull();
+    expect(result.meteringChangedBy).toBeNull();
+  });
+
+  it('the GET surface exposes the latest metering status and audit reason', async () => {
+    const changedAt = new Date('2026-12-25T23:11:08.000Z');
+    getForOrg.mockResolvedValue({ ...unconfiguredPolicy, isDefault: false, metering: 'UNMETERED' });
+    getLatestMeteringChange.mockResolvedValue({
+      metered: false,
+      reason: 'QA and testing',
+      changedBy: 'key-123',
+      changedAt,
+    });
+    const result = await controller.getPolicy(ORG);
+    expect(result).toMatchObject({
+      metering: 'UNMETERED',
+      meteringReason: 'QA and testing',
+      meteringChangedAt: '2026-12-25T23:11:08.000Z',
+      meteringChangedBy: 'key-123',
+    });
   });
 });

@@ -53,7 +53,11 @@ export class AdminCreditPolicyController {
   @ApiOperation({ summary: "Effective credit policy for an org (built-in defaults when the org hasn't been configured yet)." })
   @ApiResponse({ status: 200, type: CreditPolicyDTO })
   async getPolicy(@Param('orgId', new ParseUUIDPipe()) orgId: string): Promise<CreditPolicyDTO> {
-    return toCreditPolicyDTO(await this.policy.getForOrg(orgId));
+    const [policy, latestChange] = await Promise.all([
+      this.policy.getForOrg(orgId),
+      this.policy.getLatestMeteringChange(orgId),
+    ]);
+    return toCreditPolicyDTO(policy, new Date(), latestChange);
   }
 
   @Patch('policy')

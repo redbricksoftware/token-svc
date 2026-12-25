@@ -3,7 +3,7 @@ import type { CreditVerdictDTO } from '@redbricksoftware/token-svc-sdk/types';
 import type { CreditPolicyDTO } from '@redbricksoftware/token-svc-sdk/types';
 import type { CreditVerdict } from '../services/credit-gate.service.js';
 import type { CreditReserveResult } from '../services/credit-reservation.service.js';
-import type { ResolvedCreditPolicy } from '../services/credit-policy.service.js';
+import type { LatestMeteringChange, ResolvedCreditPolicy } from '../services/credit-policy.service.js';
 import type { ReserveCreditResponseDTO } from '../dto/reserve-credit-response.dto.js';
 
 /**
@@ -62,7 +62,17 @@ export function toCreditReserveResponseDTO(r: CreditReserveResult): ReserveCredi
 }
 
 /** bigint -> string at the response boundary for CreditPolicyService.getForOrg/upsert results: the terms as last written, and since when they hold (null: now). The overage limit, `billingMode` and `overageCapCredits`, always holds now (D41). */
-export function toCreditPolicyDTO(p: ResolvedCreditPolicy, now = new Date()): CreditPolicyDTO & { termsEffectiveAt: string | null } {
+export function toCreditPolicyDTO(
+  p: ResolvedCreditPolicy,
+  now = new Date(),
+  latestMeteringChange: LatestMeteringChange | null = null,
+): CreditPolicyDTO & {
+  termsEffectiveAt: string | null;
+  metering?: string;
+  meteringReason: string | null;
+  meteringChangedAt: string | null;
+  meteringChangedBy: string | null;
+} {
   return {
     orgId: p.orgId,
     termsEffectiveAt: p.prior && now < p.prior.until ? p.prior.until.toISOString() : null,
@@ -77,5 +87,9 @@ export function toCreditPolicyDTO(p: ResolvedCreditPolicy, now = new Date()): Cr
     weeklyCutoffCredits: p.weeklyCutoffCredits === null ? null : p.weeklyCutoffCredits.toString(),
     dailyWarningCredits: p.dailyWarningCredits === null ? null : p.dailyWarningCredits.toString(),
     weeklyWarningCredits: p.weeklyWarningCredits === null ? null : p.weeklyWarningCredits.toString(),
+    ...(p.metering !== undefined ? { metering: p.metering } : {}),
+    meteringReason: latestMeteringChange?.reason ?? null,
+    meteringChangedAt: latestMeteringChange?.changedAt ? latestMeteringChange.changedAt.toISOString() : null,
+    meteringChangedBy: latestMeteringChange?.changedBy ?? null,
   };
 }

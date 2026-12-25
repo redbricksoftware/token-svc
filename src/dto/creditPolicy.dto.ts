@@ -28,6 +28,10 @@ export class CreditPolicyDTO implements SdkCreditPolicyDTO {
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Max credits spendable within one ISO week (Mon 00:00 UTC); null = uncapped.' }) weeklyCutoffCredits?: string | null;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Advisory daily notification threshold in credits; never blocks.' }) dailyWarningCredits?: string | null;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Advisory weekly notification threshold in credits; never blocks.' }) weeklyWarningCredits?: string | null;
+  @ApiPropertyOptional({ type: String, enum: ['NONE', 'METERED', 'UNMETERED'], description: 'Whether credits currently limit this org.' }) metering?: string;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Reason supplied on the most recent metering status change.' }) meteringReason?: string | null;
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true, description: 'Timestamp of the most recent metering status change.' }) meteringChangedAt?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Actor / API key id recorded on the most recent metering status change.' }) meteringChangedBy?: string | null;
 }
 
 /**

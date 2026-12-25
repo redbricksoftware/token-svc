@@ -26,8 +26,16 @@ export interface ResolvedCreditPolicy {
   dailyWarningCredits: bigint | null;
   weeklyWarningCredits: bigint | null;
   isDefault: boolean;
+  metering?: CreditMeteringENUM;
   /** While a billing period switch waits: the terms that still hold. Read terms through {@link termsInForce}. */
   prior: PriorTerms | null;
+}
+
+export interface LatestMeteringChange {
+  metered: boolean;
+  reason: string;
+  changedBy: string;
+  changedAt: Date;
 }
 
 export interface UpsertCreditPolicyInput {
@@ -117,6 +125,7 @@ function toResolved(row: OrgCreditPolicy): ResolvedCreditPolicy {
     dailyWarningCredits: row.dailyWarningCredits,
     weeklyWarningCredits: row.weeklyWarningCredits,
     isDefault: false,
+    metering: row.metering,
     prior: row.priorTerms && row.priorTermsUntil ? { until: row.priorTermsUntil, terms: fromStored(row.priorTerms) } : null,
   };
 }
@@ -154,6 +163,7 @@ export class CreditPolicyService {
         dailyWarningCredits: null,
         weeklyWarningCredits: null,
         isDefault: true,
+        metering: CreditMeteringENUM.NONE,
         prior: null,
       };
     }
@@ -252,6 +262,19 @@ export class CreditPolicyService {
       this.logger.warn(`token_svc.credit.metering org=${orgId} metering=${metering} by=${changedBy}`);
       return true;
     });
+  }
+
+  async getLatestMeteringChange(orgId: string): Promise<LatestMeteringChange | null> {
+    const row = await this.repo.manager
+      .getRepository(CreditMeteringChange)
+      .findOne({ where: { orgId }, order: { changedAt: 'DESC' } });
+    if (!row) return null;
+    return {
+      metered: row.metered,
+      reason: row.reason,
+      changedBy: row.changedBy,
+      changedAt: row.changedAt,
+    };
   }
 
   private async ensureRow(em: EntityManager, orgId: string): Promise<void> {
