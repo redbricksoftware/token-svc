@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { MappingTransformENUM, type OrgPeriodRatingSummaryDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { TemplateMapperService } from './template-mapper.service.js';
 
@@ -62,5 +63,19 @@ describe('TemplateMapperService', () => {
         items: [{ code: 'meter:seats', qty: '10' }],
       },
     });
+  });
+
+  it('rejects prototype-pollution segments in header and line-item target paths', () => {
+    for (const target of ['__proto__.polluted', 'constructor.prototype.polluted', 'prototype.polluted', 'a.__proto__.b']) {
+      expect(() =>
+        mapper.renderMappedPayload(summary, {
+          type: 'HTTP_MAPPED',
+          url: 'https://billing.example.com/ingest',
+          headerMappings: [{ source: 'orgId', target }],
+          lineItemMappings: [],
+        }),
+      ).toThrow(BadRequestException);
+    }
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
   });
 });

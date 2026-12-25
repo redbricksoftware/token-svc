@@ -87,4 +87,59 @@ describe('CreditAlertDeliveryService', () => {
     // Keep verifyTokenSvcWebhook import exercised cleanly
     expect(verifyTokenSvcWebhook({ rawBody: '{}', secret: '', headers: {} }).valid).toBe(false);
   });
+
+  it('sends email and stamps deliveredAt even when webhook delivery fails, and skips email on retry', async () => {
+    const orgRepo = {
+      findOne: jestEsm.fn<() => Promise<unknown>>().mockResolvedValue({
+        id: 'org-1',
+        name: 'Acme Corp',
+        alertWebhookUrl: 'https://hooks.acme.test/alerts',
+        alertWebhookSecret: 'whsec_test_velocity_secret_123456',
+        alertEventFilter: null,
+        emailRecipients: ['ops@acme.test'],
+      }),
+    };
+    const stateRepo = {
+      findOne: jestEsm
+        .fn<() => Promise<unknown>>()
+        .mockResolvedValueOnce({ webhookDeliveredAt: null, deliveredAt: null })
+        .mockResolvedValueOnce({ webhookDeliveredAt: null, deliveredAt: new Date() }),
+      update: jestEsm.fn<() => Promise<unknown>>().mockResolvedValue({}),
+    };
+    const mail = {
+      send: jestEsm.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    };
+    const deliverAndLog = jestEsm
+      .fn<() => Promise<WebhookDelivery>>()
+      .mockRejectedValue(new Error('webhook 503'));
+
+    const svc = new CreditAlertDeliveryService(
+      orgRepo as unknown as Repository<Organization>,
+      stateRepo as unknown as Repository<CreditAlertState>,
+      mail as unknown as MailService,
+      { deliverAndLog } as unknown as WebhookDeliveriesService,
+    );
+
+    const job = {
+      orgId: 'org-1',
+      periodKey: '2026-06',
+      thresholdKind: 'PCT_80',
+      type: 'CREDIT_THRESHOLD' as const,
+      spentCredits: '800',
+      allotmentCredits: '1000',
+      percent: 80,
+    };
+
+    await expect(svc.deliver(job, 1)).rejects.toThrow('webhook 503');
+    expect(mail.send).toHaveBeenCalledTimes(1);
+    expect(stateRepo.update).toHaveBeenCalledTimes(1);
+    expect(stateRepo.update).toHaveBeenCalledWith(
+      { orgId: 'org-1', periodKey: '2026-06', thresholdKind: 'PCT_80' },
+      { deliveredAt: expect.any(Date) },
+    );
+
+    mail.send.mockClear();
+    await expect(svc.deliver(job, 2)).rejects.toThrow('webhook 503');
+    expect(mail.send).not.toHaveBeenCalled();
+  });
 });

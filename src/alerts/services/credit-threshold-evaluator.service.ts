@@ -5,7 +5,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { DataSource, Repository } from 'typeorm';
-import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { CreditGrantSourceENUM, MeterCapWindowENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { resolveCapWindowKey } from '../../meters/services/meter-cap.service.js';
 import { CreditGrant } from '../../credit/entities/credit-grant.entity.js';
 import { JOB_NAMES, QUEUE_NAME } from '../../jobs/queue.constants.js';
 import { DeliverCreditAlertJob, EvaluateCreditThresholdsJob, type CreditAlertNotificationType } from '../../jobs/job-payloads.js';
@@ -147,21 +148,23 @@ export class CreditThresholdEvaluatorService {
 
     if (hasVelocityWarnings && verdict.warnings) {
       const dayKey = now.toISOString().slice(0, 10);
+      const weekKey = resolveCapWindowKey(MeterCapWindowENUM.WEEK, now);
       for (const w of verdict.warnings) {
         if (w.kind === 'DAILY_WARNING') {
           fires.push({ kind: `DAILY_WARN_${dayKey}`, type: 'CREDIT_VELOCITY_WARNING' });
         } else if (w.kind === 'WEEKLY_WARNING') {
-          fires.push({ kind: `WEEKLY_WARN_${dayKey}`, type: 'CREDIT_VELOCITY_WARNING' });
+          fires.push({ kind: `WEEKLY_WARN_${weekKey}`, type: 'CREDIT_VELOCITY_WARNING' });
         }
       }
     }
 
     if (hasVelocityCutoffs && !verdict.canProceed && verdict.blockedBy === 'CREDITS') {
       const dayKey = now.toISOString().slice(0, 10);
+      const weekKey = resolveCapWindowKey(MeterCapWindowENUM.WEEK, now);
       if (verdict.boundWindow === 'DAY') {
         fires.push({ kind: `DAILY_CUTOFF_${dayKey}`, type: 'CREDIT_VELOCITY_CUTOFF' });
       } else if (verdict.boundWindow === 'WEEK') {
-        fires.push({ kind: `WEEKLY_CUTOFF_${dayKey}`, type: 'CREDIT_VELOCITY_CUTOFF' });
+        fires.push({ kind: `WEEKLY_CUTOFF_${weekKey}`, type: 'CREDIT_VELOCITY_CUTOFF' });
       }
     }
 

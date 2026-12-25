@@ -11,6 +11,8 @@ type FetchPinnedFn = <T>(
 const fetchPinnedMock = jest.fn() as jest.MockedFunction<FetchPinnedFn>;
 jestEsm.unstable_mockModule('../../shared/fetch-pinned.js', () => ({
   fetchPinned: fetchPinnedMock,
+  readResponseTextBounded: async (res: { text?: () => Promise<string> }, maxBytes: number) =>
+    (await (res.text ? res.text() : Promise.resolve('')).catch(() => '')).slice(0, maxBytes),
 }));
 
 const { HttpMappedAdapter } = await import('./http-mapped.adapter.js');

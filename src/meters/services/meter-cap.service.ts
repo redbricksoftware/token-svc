@@ -126,6 +126,7 @@ export class MeterCapService {
     meterSlug: string,
     req: MeterCapCheckRequestDTO = {},
     at: Date = new Date(),
+    eventsRepoOverride?: Repository<MeterEvent>,
   ): Promise<EvaluatedMeterCap[]> {
     const caps = await this.capsRepo.find({ where: { orgId, meterSlug, isActive: true } });
     const matching = caps.filter((cap) => {
@@ -137,46 +138,76 @@ export class MeterCapService {
 
     const meter = await this.meters.getMeterBySlug(meterSlug);
     const additionalMicro = req.additionalQuantity ? parseDecimalToMicro(req.additionalQuantity, 'additionalQuantity') : 0n;
-    const evaluations: EvaluatedMeterCap[] = [];
+    const repo = eventsRepoOverride ?? this.eventsRepo;
 
+    const queryByKey = new Map<string, { window: MeterCapWindowENUM; dimensionKey: string | null; dimensionValue: string | null }>();
     for (const cap of matching) {
-      const { start, end } = resolveCapWindowBounds(cap.window, at);
-      const qb = this.eventsRepo
-        .createQueryBuilder('e')
-        .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
-        .andWhere('e.billable = true')
-        .andWhere('e.occurred_at >= :start AND e.occurred_at < :end', { start, end });
-      if (cap.dimensionKey && cap.dimensionValue !== null) {
-        if (cap.dimensionKey === 'subjectId' || cap.dimensionKey === 'subject_id') {
-          qb.andWhere('e.subject_id = :dimVal', { dimVal: cap.dimensionValue });
-        } else {
-          qb.andWhere('e.dimensions ->> :dimKey = :dimVal', { dimKey: cap.dimensionKey, dimVal: cap.dimensionValue });
+      const cacheKey = `${cap.window}|${cap.dimensionKey ?? ''}|${cap.dimensionValue ?? ''}`;
+      if (!queryByKey.has(cacheKey)) {
+        queryByKey.set(cacheKey, {
+          window: cap.window,
+          dimensionKey: cap.dimensionKey,
+          dimensionValue: cap.dimensionValue,
+        });
+      }
+    }
+
+    const usedByKey = new Map<string, bigint>();
+    await Promise.all(
+      Array.from(queryByKey.entries()).map(async ([cacheKey, q]) => {
+        const { start, end } = resolveCapWindowBounds(q.window, at);
+        const qb = repo
+          .createQueryBuilder('e')
+          .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+          .andWhere('e.billable = true')
+          .andWhere('e.occurred_at >= :start AND e.occurred_at < :end', { start, end });
+        if (q.dimensionKey && q.dimensionValue !== null) {
+          if (q.dimensionKey === 'subjectId' || q.dimensionKey === 'subject_id') {
+            qb.andWhere('e.subject_id = :dimVal', { dimVal: q.dimensionValue });
+          } else {
+            qb.andWhere('e.dimensions ->> :dimKey = :dimVal', { dimKey: q.dimensionKey, dimVal: q.dimensionValue });
+          }
         }
-      }
 
-      let currentUsed: bigint;
+        let currentUsed: bigint;
+        if (meter.aggregation === MeterAggregationENUM.COUNT) {
+          currentUsed = BigInt(await qb.getCount()) * MICRO_UNITS_PER_UNIT;
+        } else if (meter.aggregation === MeterAggregationENUM.UNIQUE_COUNT) {
+          const raw = await qb.select('COUNT(DISTINCT e.subject_id)', 'val').getRawOne<{ val: string }>();
+          currentUsed = BigInt(raw?.val ?? '0') * MICRO_UNITS_PER_UNIT;
+        } else if (meter.aggregation === MeterAggregationENUM.MAX) {
+          const raw = await qb.select('COALESCE(MAX(e.quantity_micro), 0)', 'val').getRawOne<{ val: string }>();
+          currentUsed = BigInt(raw?.val ?? '0');
+        } else if (meter.aggregation === MeterAggregationENUM.LAST) {
+          const raw = await qb
+            .select('e.quantity_micro', 'val')
+            .orderBy('e.occurred_at', 'DESC')
+            .addOrderBy('e.id', 'DESC')
+            .limit(1)
+            .getRawOne<{ val?: string }>();
+          currentUsed = BigInt(raw?.val ?? '0');
+        } else {
+          const raw = await qb.select('COALESCE(SUM(e.quantity_micro), 0)', 'val').getRawOne<{ val: string }>();
+          currentUsed = BigInt(raw?.val ?? '0');
+        }
+        usedByKey.set(cacheKey, currentUsed);
+      }),
+    );
+
+    const evaluations: EvaluatedMeterCap[] = [];
+    for (const cap of matching) {
+      const cacheKey = `${cap.window}|${cap.dimensionKey ?? ''}|${cap.dimensionValue ?? ''}`;
+      const currentUsed = usedByKey.get(cacheKey) ?? 0n;
+      let projected: bigint;
       if (meter.aggregation === MeterAggregationENUM.COUNT) {
-        currentUsed = BigInt(await qb.getCount()) * MICRO_UNITS_PER_UNIT;
-      } else if (meter.aggregation === MeterAggregationENUM.UNIQUE_COUNT) {
-        const raw = await qb.select('COUNT(DISTINCT e.subject_id)', 'val').getRawOne<{ val: string }>();
-        currentUsed = BigInt(raw?.val ?? '0') * MICRO_UNITS_PER_UNIT;
+        projected = additionalMicro > 0n ? currentUsed + MICRO_UNITS_PER_UNIT : currentUsed;
       } else if (meter.aggregation === MeterAggregationENUM.MAX) {
-        const raw = await qb.select('COALESCE(MAX(e.quantity_micro), 0)', 'val').getRawOne<{ val: string }>();
-        currentUsed = BigInt(raw?.val ?? '0');
+        projected = additionalMicro > currentUsed ? additionalMicro : currentUsed;
       } else if (meter.aggregation === MeterAggregationENUM.LAST) {
-        const raw = await qb
-          .select('e.quantity_micro', 'val')
-          .orderBy('e.occurred_at', 'DESC')
-          .addOrderBy('e.id', 'DESC')
-          .limit(1)
-          .getRawOne<{ val?: string }>();
-        currentUsed = BigInt(raw?.val ?? '0');
+        projected = additionalMicro > 0n ? additionalMicro : currentUsed;
       } else {
-        const raw = await qb.select('COALESCE(SUM(e.quantity_micro), 0)', 'val').getRawOne<{ val: string }>();
-        currentUsed = BigInt(raw?.val ?? '0');
+        projected = currentUsed + additionalMicro;
       }
-
-      const projected = currentUsed + additionalMicro;
       const thresholdLimitMicro = cap.hardCapMicro ?? cap.softCapMicro;
       const breachedThresholds: number[] = [];
       if (thresholdLimitMicro !== null && thresholdLimitMicro > 0n) {

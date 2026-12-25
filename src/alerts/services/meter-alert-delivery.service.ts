@@ -59,18 +59,6 @@ export class MeterAlertDeliveryService {
     };
     const state = await this.stateRepo.findOne({ where: key });
 
-    if (org.alertWebhookUrl && state?.webhookDeliveredAt == null) {
-      const eventId = deriveMeterAlertEventId(job.orgId, job.capId, job.windowKey, job.thresholdKind);
-      await this.webhookDeliveries.deliverAndLog({
-        org,
-        eventId,
-        eventType: job.eventType,
-        payload: payload as unknown as Record<string, unknown>,
-        attempt,
-      });
-      await this.stateRepo.update(key, { webhookDeliveredAt: new Date() });
-    }
-
     if (state?.deliveredAt == null) {
       if (org.emailRecipients.length > 0) {
         const { title, text } = this.composeMessage(job, safeOrgName(org.name), usedDecimal, limitDecimal);
@@ -85,6 +73,18 @@ export class MeterAlertDeliveryService {
         }
       }
       await this.stateRepo.update(key, { deliveredAt: new Date() });
+    }
+
+    if (org.alertWebhookUrl && state?.webhookDeliveredAt == null) {
+      const eventId = deriveMeterAlertEventId(job.orgId, job.capId, job.windowKey, job.thresholdKind);
+      await this.webhookDeliveries.deliverAndLog({
+        org,
+        eventId,
+        eventType: job.eventType,
+        payload: payload as unknown as Record<string, unknown>,
+        attempt,
+      });
+      await this.stateRepo.update(key, { webhookDeliveredAt: new Date() });
     }
 
     this.logger.log(

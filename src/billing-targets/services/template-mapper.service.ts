@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   MappingTransformENUM,
   type CsvTargetConfigDTO,
@@ -8,11 +8,15 @@ import {
 } from '@redbricksoftware/token-svc-sdk/types';
 import { csvEscape } from '../../shared/csv.helpers.js';
 
+const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function getPath(obj: Record<string, unknown>, path: string): unknown {
   const parts = path.split('.');
   let cur: unknown = obj;
   for (const p of parts) {
+    if (FORBIDDEN_PATH_KEYS.has(p)) return undefined;
     if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;
+    if (!Object.prototype.hasOwnProperty.call(cur, p)) return undefined;
     cur = (cur as Record<string, unknown>)[p];
   }
   return cur;
@@ -20,10 +24,15 @@ function getPath(obj: Record<string, unknown>, path: string): unknown {
 
 function setPath(target: Record<string, unknown>, path: string, value: unknown): void {
   const parts = path.split('.');
+  for (const key of parts) {
+    if (!key || FORBIDDEN_PATH_KEYS.has(key)) {
+      throw new BadRequestException(`Invalid mapping path segment: ${key || '<empty>'}`);
+    }
+  }
   let cur: Record<string, unknown> = target;
   for (let i = 0; i < parts.length - 1; i++) {
     const key = parts[i]!;
-    const existing = cur[key];
+    const existing = Object.prototype.hasOwnProperty.call(cur, key) ? cur[key] : undefined;
     if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
       cur = existing as Record<string, unknown>;
     } else {

@@ -88,9 +88,15 @@ describe('MeterCapService', () => {
     expect(res.hardCapExceeded).toBe(false);
     expect(res.usedMicro).toBe('60000000');
 
-    const hard = await svc.check('org-1', 'peak-storage', { additionalQuantity: '40' });
+    const belowHard = await svc.check('org-1', 'peak-storage', { additionalQuantity: '40' });
+    expect(belowHard.canProceed).toBe(true);
+    expect(belowHard.hardCapExceeded).toBe(false);
+    expect(belowHard.usedMicro).toBe('60000000');
+
+    const hard = await svc.check('org-1', 'peak-storage', { additionalQuantity: '100' });
     expect(hard.canProceed).toBe(false);
     expect(hard.hardCapExceeded).toBe(true);
+    expect(hard.usedMicro).toBe('100000000');
   });
 
   it('supports LAST aggregation ordered by occurred_at DESC, id DESC', async () => {
@@ -136,5 +142,57 @@ describe('MeterCapService', () => {
     expect(res.canProceed).toBe(true);
     expect(res.softCapExceeded).toBe(true);
     expect(res.usedMicro).toBe('12000000');
+
+    const lastHard = await svc.check('org-1', 'active-users', { additionalQuantity: '20' });
+    expect(lastHard.canProceed).toBe(false);
+    expect(lastHard.hardCapExceeded).toBe(true);
+    expect(lastHard.usedMicro).toBe('20000000');
+  });
+
+  it('projects COUNT caps by +1 event (not +quantity) and deduplicates identical window queries', async () => {
+    const capsRepo = {
+      find: jest.fn().mockResolvedValue([
+        {
+          id: 'cap-cnt-1',
+          orgId: 'org-1',
+          meterSlug: 'api-calls',
+          window: MeterCapWindowENUM.DAY,
+          dimensionKey: null,
+          dimensionValue: null,
+          softCapMicro: 4_000_000n,
+          hardCapMicro: 5_000_000n,
+          isActive: true,
+        },
+        {
+          id: 'cap-cnt-2',
+          orgId: 'org-1',
+          meterSlug: 'api-calls',
+          window: MeterCapWindowENUM.DAY,
+          dimensionKey: null,
+          dimensionValue: null,
+          softCapMicro: 8_000_000n,
+          hardCapMicro: 10_000_000n,
+          isActive: true,
+        },
+      ]),
+    };
+    const qb = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getCount: jest.fn().mockResolvedValue(4),
+    };
+    const meters = {
+      getMeterBySlug: jest.fn().mockResolvedValue({ id: 'm-cnt', slug: 'api-calls', aggregation: MeterAggregationENUM.COUNT }),
+    };
+    const svc = new MeterCapService(
+      capsRepo as unknown as Repository<OrgMeterCap>,
+      { createQueryBuilder: () => qb } as unknown as Repository<MeterEvent>,
+      meters as unknown as MetersService,
+    );
+
+    const res = await svc.check('org-1', 'api-calls', { additionalQuantity: '999' });
+    expect(qb.getCount).toHaveBeenCalledTimes(1);
+    expect(res.usedMicro).toBe('5000000');
+    expect(res.hardCapExceeded).toBe(true);
   });
 });

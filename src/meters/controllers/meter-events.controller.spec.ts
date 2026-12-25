@@ -42,6 +42,7 @@ describe('MeterEventsController & AdminMeterEventsController', () => {
       billable: undefined,
       waivedReason: undefined,
       defaultSource: MeterEventSourceENUM.MANUAL,
+      allowPastSkew: true,
     });
   });
 });

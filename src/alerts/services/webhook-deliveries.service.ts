@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { Repository } from 'typeorm';
 import { Organization } from '../../organizations/entities/organization.entity.js';
 import { parsePositiveIntEnv } from '../../shared/env-int.helper.js';
-import { fetchPinned } from '../../shared/fetch-pinned.js';
+import { fetchPinned, readResponseTextBounded } from '../../shared/fetch-pinned.js';
 import { signedWebhookHeaders } from '../../shared/signed-webhook-headers.helper.js';
 import { WebhookDelivery } from '../entities/webhook-delivery.entity.js';
 
@@ -119,7 +119,7 @@ export class WebhookDeliveriesService {
           status: res.status,
           errorBody:
             res.status < 200 || res.status >= 300
-              ? (await res.text().catch(() => '')).slice(0, MAX_ERR_BODY)
+              ? await readResponseTextBounded(res, MAX_ERR_BODY)
               : '',
         }),
         'alertWebhookUrl',

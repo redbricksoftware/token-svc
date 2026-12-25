@@ -84,17 +84,6 @@ export class CreditAlertDeliveryService {
     const key = { orgId: job.orgId, periodKey: job.periodKey, thresholdKind: job.thresholdKind };
     const state = await this.stateRepo.findOne({ where: key });
 
-    if (org.alertWebhookUrl && job.thresholdKind !== OVERAGE_CLOSED && state?.webhookDeliveredAt == null) {
-      await this.webhookDeliveries.deliverAndLog({
-        org,
-        eventId,
-        eventType,
-        payload,
-        attempt,
-      });
-      await this.stateRepo.update(key, { webhookDeliveredAt: new Date() });
-    }
-
     if (state?.deliveredAt == null) {
       if (org.emailRecipients.length > 0) {
         const { title, text } = this.composeMessage(job, safeOrgName(org.name));
@@ -107,6 +96,17 @@ export class CreditAlertDeliveryService {
         }
       }
       await this.stateRepo.update(key, { deliveredAt: new Date() });
+    }
+
+    if (org.alertWebhookUrl && job.thresholdKind !== OVERAGE_CLOSED && state?.webhookDeliveredAt == null) {
+      await this.webhookDeliveries.deliverAndLog({
+        org,
+        eventId,
+        eventType,
+        payload,
+        attempt,
+      });
+      await this.stateRepo.update(key, { webhookDeliveredAt: new Date() });
     }
 
     this.logger.log(`Credit alert delivered: org=${job.orgId} period=${job.periodKey} kind=${job.thresholdKind} attempt=${attempt}`);

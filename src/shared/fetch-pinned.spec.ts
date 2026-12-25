@@ -35,7 +35,7 @@ class FakeAgent {
 const fetchMock = jest.fn();
 jestEsm.unstable_mockModule('undici', () => ({ Agent: FakeAgent, fetch: fetchMock }));
 
-const { fetchPinned, createPinnedFetch, resolveAndValidatePinnedTarget, SsrfPolicyError } = await import('./fetch-pinned.js');
+const { fetchPinned, createPinnedFetch, readResponseTextBounded, resolveAndValidatePinnedTarget, SsrfPolicyError } = await import('./fetch-pinned.js');
 
 describe('resolveAndValidatePinnedTarget', () => {
   beforeEach(() => {
@@ -338,5 +338,29 @@ describe('createPinnedFetch (streaming-safe SSRF fetch)', () => {
 
     await reader.cancel('client-closed');
     expect(agentInstances[0].close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('readResponseTextBounded', () => {
+  it('reads up to maxBytes and cancels the stream early', async () => {
+    let cancelled = false;
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled += 1;
+          controller.enqueue(new TextEncoder().encode('abcdefghij'));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      new CountQueuingStrategy({ highWaterMark: 0 }),
+    );
+    const resp = new Response(body, { status: 500 });
+    const text = await readResponseTextBounded(resp, 15);
+    expect(text).toBe('abcdefghijabcde');
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThanOrEqual(2);
   });
 });

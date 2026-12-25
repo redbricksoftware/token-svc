@@ -7,7 +7,7 @@ import { CreditReservation } from '../../credit/entities/credit-reservation.enti
 import { CreditLedgerService } from '../../credit/services/credit-ledger.service.js';
 import { CreditMeteringENUM } from '../../credit/shared/credit-metering.enum.js';
 import { floorToWholeCredits, MICRO_CREDITS_PER_CREDIT } from '../../credit/shared/credit.helpers.js';
-import { hasVelocityCaps, normalizeCap, pickBoundWindow, resolveVelocityWindows, type VelocityCaps } from '../shared/velocity-window.helpers.js';
+import { normalizeCap, pickBoundWindow, resolveVelocityWindows, type VelocityCaps } from '../shared/velocity-window.helpers.js';
 import { translateCreditDbError } from '../shared/creditDbError.helper.js';
 import { allotmentMissing, CreditPolicyService, overageAllowance, periodAllotment } from './credit-policy.service.js';
 import { termsInForce } from '../shared/terms-change.js';
@@ -64,8 +64,10 @@ export class CreditGateService {
   }
 
   async windowUsedCredits(orgId: string, start: Date, end: Date): Promise<bigint> {
-    const spent = await this.spentMicroBetween(orgId, start, end);
-    const held = await this.windowHeldMicro(orgId, start, end);
+    const [spent, held] = await Promise.all([
+      this.spentMicroBetween(orgId, start, end),
+      this.windowHeldMicro(orgId, start, end),
+    ]);
     return floorToWholeCredits(spent + held);
   }
 
@@ -78,38 +80,27 @@ export class CreditGateService {
     const { day, week } = resolveVelocityWindows(at);
     const dailyWarn = normalizeCap(caps.dailyWarningCredits);
     const weeklyWarn = normalizeCap(caps.weeklyWarningCredits);
-    if (dailyWarn !== null) {
-      const used = await this.windowUsedCredits(orgId, day.start, day.end);
-      if (used >= dailyWarn) {
-        warnings.push({
-          kind: 'DAILY_WARNING',
-          window: 'DAY',
-          used: used.toString(),
-          limit: dailyWarn.toString(),
-        });
-      }
+    const [dayUsed, weekUsed] = await Promise.all([
+      dailyWarn !== null ? this.windowUsedCredits(orgId, day.start, day.end) : Promise.resolve(null),
+      weeklyWarn !== null ? this.windowUsedCredits(orgId, week.start, week.end) : Promise.resolve(null),
+    ]);
+    if (dailyWarn !== null && dayUsed !== null && dayUsed >= dailyWarn) {
+      warnings.push({
+        kind: 'DAILY_WARNING',
+        window: 'DAY',
+        used: dayUsed.toString(),
+        limit: dailyWarn.toString(),
+      });
     }
-    if (weeklyWarn !== null) {
-      const used = await this.windowUsedCredits(orgId, week.start, week.end);
-      if (used >= weeklyWarn) {
-        warnings.push({
-          kind: 'WEEKLY_WARNING',
-          window: 'WEEK',
-          used: used.toString(),
-          limit: weeklyWarn.toString(),
-        });
-      }
+    if (weeklyWarn !== null && weekUsed !== null && weekUsed >= weeklyWarn) {
+      warnings.push({
+        kind: 'WEEKLY_WARNING',
+        window: 'WEEK',
+        used: weekUsed.toString(),
+        limit: weeklyWarn.toString(),
+      });
     }
     return warnings;
-  }
-
-  private async evaluateVelocityWindows(orgId: string, caps: VelocityCaps, at: Date): Promise<{ day: boolean; week: boolean }> {
-    const { day, week } = resolveVelocityWindows(at);
-    const dailyCutoff = normalizeCap(caps.dailyCutoffCredits);
-    const weeklyCutoff = normalizeCap(caps.weeklyCutoffCredits);
-    const dayBreached = dailyCutoff !== null && (await this.windowUsedCredits(orgId, day.start, day.end)) >= dailyCutoff;
-    const weekBreached = weeklyCutoff !== null && (await this.windowUsedCredits(orgId, week.start, week.end)) >= weeklyCutoff;
-    return { day: dayBreached, week: weekBreached };
   }
 
   async creditVerdict(orgId: string, at: Date = new Date()): Promise<CreditVerdict> {
@@ -135,11 +126,40 @@ export class CreditGateService {
     const effectiveLimitCredits = grantedCredits + (allowance ?? 0n);
     const configured = metering === CreditMeteringENUM.METERED;
 
-    const windows = configured && hasVelocityCaps(policy) ? await this.evaluateVelocityWindows(orgId, policy, at) : { day: false, week: false };
-    const warnings: CreditCapWarningDTO[] =
-      configured && (policy.dailyWarningCredits !== null || policy.weeklyWarningCredits !== null)
-        ? await this.evaluateVelocityWarnings(orgId, policy, at)
-        : [];
+    const dailyCutoff = configured ? normalizeCap(policy.dailyCutoffCredits) : null;
+    const weeklyCutoff = configured ? normalizeCap(policy.weeklyCutoffCredits) : null;
+    const dailyWarn = configured ? normalizeCap(policy.dailyWarningCredits) : null;
+    const weeklyWarn = configured ? normalizeCap(policy.weeklyWarningCredits) : null;
+
+    const needDay = dailyCutoff !== null || dailyWarn !== null;
+    const needWeek = weeklyCutoff !== null || weeklyWarn !== null;
+    const { day, week } = resolveVelocityWindows(at);
+    const [dayUsed, weekUsed] = await Promise.all([
+      needDay ? this.windowUsedCredits(orgId, day.start, day.end) : Promise.resolve(null),
+      needWeek ? this.windowUsedCredits(orgId, week.start, week.end) : Promise.resolve(null),
+    ]);
+
+    const windows = {
+      day: dailyCutoff !== null && dayUsed !== null && dayUsed >= dailyCutoff,
+      week: weeklyCutoff !== null && weekUsed !== null && weekUsed >= weeklyCutoff,
+    };
+    const warnings: CreditCapWarningDTO[] = [];
+    if (dailyWarn !== null && dayUsed !== null && dayUsed >= dailyWarn) {
+      warnings.push({
+        kind: 'DAILY_WARNING',
+        window: 'DAY',
+        used: dayUsed.toString(),
+        limit: dailyWarn.toString(),
+      });
+    }
+    if (weeklyWarn !== null && weekUsed !== null && weekUsed >= weeklyWarn) {
+      warnings.push({
+        kind: 'WEEKLY_WARNING',
+        window: 'WEEK',
+        used: weekUsed.toString(),
+        limit: weeklyWarn.toString(),
+      });
+    }
     const effectiveLimitMicro = effectiveLimitCredits * MICRO_CREDITS_PER_CREDIT;
     const periodBreached = configured && allowance !== null && spentMicro + heldMicro >= effectiveLimitMicro;
     const canProceed = !periodBreached && !windows.day && !windows.week;

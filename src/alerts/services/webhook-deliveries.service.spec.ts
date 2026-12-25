@@ -17,6 +17,8 @@ const mockFetchPinned = jestEsm.fn<
 
 jestEsm.unstable_mockModule('../../shared/fetch-pinned.js', () => ({
   fetchPinned: mockFetchPinned,
+  readResponseTextBounded: async (res: { text?: () => Promise<string> }, maxBytes: number) =>
+    (await (res.text ? res.text() : Promise.resolve('')).catch(() => '')).slice(0, maxBytes),
 }));
 
 const { WebhookDeliveriesService, isWebhookEventAllowed } = await import('./webhook-deliveries.service.js');

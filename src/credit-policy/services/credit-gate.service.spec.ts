@@ -295,6 +295,21 @@ describe('CreditGateService.creditVerdict — velocity caps', () => {
     expect(v.canProceed).toBe(true);
     expect(usage.createQueryBuilder).toHaveBeenCalledTimes(1); // the week
   });
+
+  it('deduplicates day velocity queries when both dailyCutoffCredits and dailyWarningCredits are set', async () => {
+    const { gate, usage } = makeGate({
+      policyResolved: {
+        ...velocityPolicy({ dailyCutoffCredits: 500n }),
+        dailyWarningCredits: 100n,
+      },
+      grantedCredits: 1000n,
+      usageSum: ['200000000', '150000000'],
+    });
+    const v = await gate.creditVerdict(orgId);
+    expect(v.canProceed).toBe(true);
+    expect(v.warnings).toEqual([{ kind: 'DAILY_WARNING', window: 'DAY', used: '150', limit: '100' }]);
+    expect(usage.createQueryBuilder).toHaveBeenCalledTimes(1);
+  });
 });
 
 /**

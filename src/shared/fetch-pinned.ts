@@ -45,6 +45,47 @@ const pinnedFetch: typeof fetch = undiciFetchImpl as unknown as typeof fetch;
 const ALLOWED_SCHEMES = new Set(['http:', 'https:']);
 
 /**
+ * Reads up to `maxBytes` bytes from a `Response` body as UTF-8 text and cancels
+ * the underlying stream immediately once the cap is hit, preventing unbounded
+ * memory buffering from malicious or runaway upstream error responses.
+ */
+export async function readResponseTextBounded(resp: Response, maxBytes: number): Promise<string> {
+  if (maxBytes <= 0) {
+    if (resp.body) await resp.body.cancel().catch(() => undefined);
+    return '';
+  }
+  if (!resp.body) {
+    return (await resp.text().catch(() => '')).slice(0, maxBytes);
+  }
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        const remaining = maxBytes - total;
+        if (value.byteLength >= remaining) {
+          chunks.push(value.subarray(0, remaining));
+          total += remaining;
+          await reader.cancel().catch(() => undefined);
+          break;
+        }
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+  } finally {
+    reader.releaseLock();
+  }
+  if (chunks.length === 0) return '';
+  return Buffer.concat(chunks, total).toString('utf8');
+}
+
+/**
  * Thrown when a URL is rejected by SSRF policy. Callers can distinguish this from
  * transient network failures (an SSRF block is permanent; a reset is retryable).
  */

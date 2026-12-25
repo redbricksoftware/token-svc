@@ -117,7 +117,9 @@ describe('CreditThresholdEvaluatorService', () => {
     await svc.evaluate({ orgId: 'o1' });
     expect(jobs.add).toHaveBeenCalledTimes(2);
     expect(jobs.add.mock.calls[0]?.[1]).toMatchObject({ type: 'CREDIT_VELOCITY_WARNING' });
+    expect((jobs.add.mock.calls[0]?.[1] as { thresholdKind: string }).thresholdKind).toMatch(/^DAILY_WARN_\d{4}-\d{2}-\d{2}$/);
     expect(jobs.add.mock.calls[1]?.[1]).toMatchObject({ type: 'CREDIT_VELOCITY_WARNING' });
+    expect((jobs.add.mock.calls[1]?.[1] as { thresholdKind: string }).thresholdKind).toMatch(/^WEEKLY_WARN_\d{4}-W\d{2}$/);
   });
 
   it('fires DAILY_CUTOFF and WEEKLY_CUTOFF alerts even when allotment is 0', async () => {

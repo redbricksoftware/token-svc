@@ -57,7 +57,7 @@ describe('MeterEventsService', () => {
     });
     const out = await svc.record('o1', {
       meterSlug: 'hours',
-      occurredAt: '2026-06-01T00:00:00Z',
+      occurredAt: new Date().toISOString(),
       quantity: '1.5',
       description: 'Consulting',
     });
@@ -73,12 +73,12 @@ describe('MeterEventsService', () => {
     const { svc, orgRepo, meters, eventsRepo } = setup();
     orgRepo.findOneBy.mockResolvedValueOnce({ id: 'o1', isActive: false });
     await expect(
-      svc.record('o1', { meterSlug: 'hours', occurredAt: '2026-06-01T00:00:00Z', quantity: '1' }),
+      svc.record('o1', { meterSlug: 'hours', occurredAt: new Date().toISOString(), quantity: '1' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     meters.getMeterBySlug.mockResolvedValueOnce({ id: 'm1', slug: 'hours', isActive: false });
     await expect(
-      svc.record('o1', { meterSlug: 'hours', occurredAt: '2026-06-01T00:00:00Z', quantity: '1' }),
+      svc.record('o1', { meterSlug: 'hours', occurredAt: new Date().toISOString(), quantity: '1' }),
     ).rejects.toBeInstanceOf(BadRequestException);
 
     await expect(
@@ -89,7 +89,7 @@ describe('MeterEventsService', () => {
     eventsRepo.findOneBy.mockResolvedValueOnce(existing);
     const replay = await svc.record('o1', {
       meterSlug: 'hours',
-      occurredAt: '2026-06-01T00:00:00Z',
+      occurredAt: new Date().toISOString(),
       quantity: '0.1',
       idempotencyKey: 'k1',
     });
@@ -101,7 +101,7 @@ describe('MeterEventsService', () => {
     eventsRepo.save.mockRejectedValueOnce({ code: '23505', constraint: 'meter_events_idem_idx' });
     const race = await svc.record('o1', {
       meterSlug: 'hours',
-      occurredAt: '2026-06-01T00:00:00Z',
+      occurredAt: new Date().toISOString(),
       quantity: '0.1',
       idempotencyKey: 'k1',
     });
@@ -174,7 +174,7 @@ describe('MeterEventsService', () => {
 
     const res = await svc.record('o1', {
       meterSlug: 'hours',
-      occurredAt: '2026-06-01T00:00:00Z',
+      occurredAt: new Date().toISOString(),
       quantity: '1',
     });
     expect(res.capWarnings).toHaveLength(2);
@@ -201,9 +201,59 @@ describe('MeterEventsService', () => {
       },
     ]);
     const caught = await svc
-      .record('o1', { meterSlug: 'hours', occurredAt: '2026-06-01T00:00:00Z', quantity: '2' })
+      .record('o1', { meterSlug: 'hours', occurredAt: new Date().toISOString(), quantity: '2' })
       .catch((e: unknown) => e);
     expect(caught).toBeInstanceOf(HttpException);
     expect((caught as HttpException).getStatus()).toBe(429);
+  });
+
+  it('rejects out-of-skew occurredAt unless allowPastSkew is true, merges subjectId, and uses advisory-lock transaction', async () => {
+    const { eventsRepo, orgRepo, meters } = setup();
+    const txQuery = jest.fn().mockResolvedValue([]);
+    const txRepo = { save: jest.fn(async (v: MeterEvent) => v) };
+    const transaction = jest.fn(async (fn: (tx: { query: typeof txQuery; getRepository: () => typeof txRepo }) => Promise<unknown>) =>
+      fn({ query: txQuery, getRepository: () => txRepo }),
+    );
+    (eventsRepo as unknown as { manager: { transaction: typeof transaction } }).manager = { transaction };
+
+    const capService = {
+      evaluateCapsForEvent: jest.fn().mockResolvedValue([]),
+    };
+    const svc = new MeterEventsService(
+      eventsRepo as unknown as Repository<MeterEvent>,
+      orgRepo as unknown as Repository<Organization>,
+      meters as unknown as MetersService,
+      { resolveAtOrNull: jest.fn().mockResolvedValue(null) } as unknown as CreditPricingService,
+      capService as unknown as MeterCapService,
+    );
+
+    const futureIso = new Date(Date.now() + 60 * 60_000).toISOString();
+    await expect(svc.record('o1', { meterSlug: 'hours', occurredAt: futureIso, quantity: '1' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+
+    const oldIso = new Date(Date.now() - 48 * 60 * 60_000).toISOString();
+    await expect(svc.record('o1', { meterSlug: 'hours', occurredAt: oldIso, quantity: '1' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+
+    await svc.record(
+      'o1',
+      { meterSlug: 'hours', occurredAt: oldIso, quantity: '1', subjectId: 'user-42', dimensions: { region: 'us' } },
+      { allowPastSkew: true },
+    );
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(txQuery).toHaveBeenCalledWith(
+      'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
+      ['meter-cap', 'o1:m1'],
+    );
+    expect(capService.evaluateCapsForEvent).toHaveBeenCalledWith(
+      'o1',
+      'hours',
+      { additionalQuantity: '1', dimensions: { region: 'us', subjectId: 'user-42', subject_id: 'user-42' } },
+      new Date(oldIso),
+      txRepo,
+    );
+    expect(txRepo.save).toHaveBeenCalledTimes(1);
   });
 });

@@ -28,6 +28,7 @@ export class AdminMeterEventsController {
       billable,
       waivedReason,
       defaultSource: MeterEventSourceENUM.MANUAL,
+      allowPastSkew: true,
     });
   }
 
@@ -44,6 +45,7 @@ export class AdminMeterEventsController {
           billable,
           waivedReason,
           defaultSource: MeterEventSourceENUM.MANUAL,
+          allowPastSkew: true,
         });
         results.push({ index, ok: true, data });
         succeededCount++;

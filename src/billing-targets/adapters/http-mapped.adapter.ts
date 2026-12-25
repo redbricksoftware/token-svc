@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { HttpMappedTargetConfigDTO, OrgPeriodRatingSummaryDTO } from '@redbricksoftware/token-svc-sdk/types';
-import { fetchPinned } from '../../shared/fetch-pinned.js';
+import { fetchPinned, readResponseTextBounded } from '../../shared/fetch-pinned.js';
 import { signedWebhookHeaders } from '../../shared/signed-webhook-headers.helper.js';
 import { TemplateMapperService } from '../services/template-mapper.service.js';
 import type { AdapterSubmissionResult } from './csv-template.adapter.js';
@@ -60,7 +60,7 @@ export class HttpMappedAdapter {
       },
       async (resp) => ({
         status: resp.status,
-        errorBody: resp.status < 200 || resp.status >= 300 ? (await resp.text().catch(() => '')).slice(0, MAX_ERR_BODY) : '',
+        errorBody: resp.status < 200 || resp.status >= 300 ? await readResponseTextBounded(resp, MAX_ERR_BODY) : '',
       }),
     );
     if (status < 200 || status >= 300) {

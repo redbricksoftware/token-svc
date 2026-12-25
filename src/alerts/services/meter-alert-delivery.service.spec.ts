@@ -65,4 +65,59 @@ describe('MeterAlertDeliveryService', () => {
     );
     expect(stateRepo.update).toHaveBeenCalledTimes(2);
   });
+
+  it('sends email and stamps deliveredAt even when webhook delivery fails, and skips email on retry', async () => {
+    const orgRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 'org-1',
+        name: 'Acme',
+        alertWebhookUrl: 'https://hooks.acme.test/alerts',
+        alertWebhookSecret: 'whsec_test_meter_secret_123456',
+        emailRecipients: ['ops@acme.test'],
+      }),
+    };
+    const stateRepo = {
+      findOne: jest
+        .fn()
+        .mockResolvedValueOnce({ webhookDeliveredAt: null, deliveredAt: null })
+        .mockResolvedValueOnce({ webhookDeliveredAt: null, deliveredAt: new Date() }),
+      update: jest.fn().mockResolvedValue({}),
+    };
+    const mail = { send: jest.fn().mockResolvedValue(undefined) };
+    const deliverAndLog = jest.fn().mockRejectedValue(new Error('webhook down'));
+
+    const svc = new MeterAlertDeliveryService(
+      orgRepo as unknown as Repository<Organization>,
+      stateRepo as unknown as Repository<MeterAlertState>,
+      mail as unknown as MailService,
+      { deliverAndLog } as unknown as WebhookDeliveriesService,
+    );
+
+    const job = {
+      orgId: 'org-1',
+      capId: 'cap-1',
+      meterSlug: 'outcomes',
+      window: MeterCapWindowENUM.MONTH,
+      windowKey: '2026-12',
+      thresholdKind: 'PCT_75',
+      eventType: WebhookEventTypeENUM.METER_THRESHOLD_REACHED as const,
+      dimensionKey: null,
+      dimensionValue: null,
+      usedMicro: '7500000',
+      limitMicro: '10000000',
+      percent: 75,
+    };
+
+    await expect(svc.deliver(job, 1)).rejects.toThrow('webhook down');
+    expect(mail.send).toHaveBeenCalledTimes(1);
+    expect(stateRepo.update).toHaveBeenCalledTimes(1);
+    expect(stateRepo.update).toHaveBeenCalledWith(
+      { orgId: 'org-1', capId: 'cap-1', windowKey: '2026-12', thresholdKind: 'PCT_75' },
+      { deliveredAt: expect.any(Date) },
+    );
+
+    mail.send.mockClear();
+    await expect(svc.deliver(job, 2)).rejects.toThrow('webhook down');
+    expect(mail.send).not.toHaveBeenCalled();
+  });
 });

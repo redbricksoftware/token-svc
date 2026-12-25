@@ -15,6 +15,7 @@ import { CreditPricingService } from '../../credit/services/credit-pricing.servi
 import type { EvaluateMeterThresholdsJob } from '../../jobs/job-payloads.js';
 import { JOB_NAMES, QUEUE_NAME } from '../../jobs/queue.constants.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
+import { FUTURE_SKEW_MS, PAST_SKEW_MS } from '../../shared/time.helpers.js';
 import { MeterEvent } from '../entities/meter-event.entity.js';
 import { MeterCapService } from './meter-cap.service.js';
 import { formatMicroToDecimal, parseDecimalToMicro, rateQuantityMicro } from './meter-rating.service.js';
@@ -43,7 +44,7 @@ export class MeterEventsService {
   async record(
     orgId: string,
     dto: PostMeterEventDTO,
-    opts: { billable?: boolean; waivedReason?: string; defaultSource?: MeterEventSourceENUM } = {},
+    opts: { billable?: boolean; waivedReason?: string; defaultSource?: MeterEventSourceENUM; allowPastSkew?: boolean } = {},
   ): Promise<MeterEventResponseDTO> {
     const org = await this.orgRepo.findOneBy({ id: orgId });
     if (!org) throw new NotFoundException(`organization ${orgId} not found`);
@@ -55,6 +56,12 @@ export class MeterEventsService {
     const occurredAt = new Date(dto.occurredAt);
     if (Number.isNaN(occurredAt.getTime())) {
       throw new BadRequestException('occurredAt must be a valid ISO-8601 date');
+    }
+    if (occurredAt.getTime() > Date.now() + FUTURE_SKEW_MS) {
+      throw new BadRequestException('occurredAt too far in the future');
+    }
+    if (!opts.allowPastSkew && occurredAt.getTime() < Date.now() - PAST_SKEW_MS) {
+      throw new BadRequestException('occurredAt too far in the past');
     }
     const quantityMicro = parseDecimalToMicro(dto.quantity, 'quantity');
 
@@ -78,56 +85,9 @@ export class MeterEventsService {
     }
 
     const billable = opts.billable !== false;
-    const capWarnings: CreditCapWarningDTO[] = [];
-    let hardCapExceeded = false;
-
-    if (billable && this.capService) {
-      const evaluations = await this.capService.evaluateCapsForEvent(
-        orgId,
-        meter.slug,
-        { additionalQuantity: dto.quantity, dimensions: dto.dimensions },
-        occurredAt,
-      );
-      for (const ev of evaluations) {
-        if (ev.hardCapExceeded) {
-          hardCapExceeded = true;
-          if (ev.cap.enforceHardCap && ev.cap.hardCapMicro !== null) {
-            throw new HttpException(
-              {
-                statusCode: HttpStatus.TOO_MANY_REQUESTS,
-                code: 'METER_HARD_CAP_EXCEEDED',
-                message: `Hard cap exceeded for meter '${meter.slug}' (${formatMicroToDecimal(ev.projected)} / ${formatMicroToDecimal(ev.cap.hardCapMicro)})`,
-                meterSlug: meter.slug,
-                window: ev.cap.window,
-                usedDecimal: formatMicroToDecimal(ev.projected),
-                limitDecimal: formatMicroToDecimal(ev.cap.hardCapMicro),
-              },
-              HttpStatus.TOO_MANY_REQUESTS,
-            );
-          }
-        }
-        if (ev.softCapExceeded && ev.cap.softCapMicro !== null) {
-          capWarnings.push({
-            kind: 'METER_SOFT_CAP',
-            window: ev.cap.window,
-            meterSlug: meter.slug,
-            used: formatMicroToDecimal(ev.projected),
-            limit: formatMicroToDecimal(ev.cap.softCapMicro),
-          });
-        }
-        for (const _pct of ev.breachedThresholds) {
-          if (ev.thresholdLimitMicro !== null) {
-            capWarnings.push({
-              kind: 'PERIOD_THRESHOLD',
-              window: ev.cap.window,
-              meterSlug: meter.slug,
-              used: formatMicroToDecimal(ev.projected),
-              limit: formatMicroToDecimal(ev.thresholdLimitMicro),
-            });
-          }
-        }
-      }
-    }
+    const effectiveDimensions = dto.subjectId
+      ? { ...(dto.dimensions ?? {}), subjectId: dto.subjectId, subject_id: dto.subjectId }
+      : dto.dimensions;
 
     let ratedCostMicroCents: bigint | null = null;
     let ratedCreditsMicro: bigint | null = null;
@@ -159,9 +119,82 @@ export class MeterEventsService {
       idempotencyKey: dto.idempotencyKey ?? null,
     });
 
+    const evaluateCaps = async (repoOverride?: Repository<MeterEvent>) => {
+      const capWarnings: CreditCapWarningDTO[] = [];
+      let hardCapExceeded = false;
+      if (billable && this.capService) {
+        const evaluations = await this.capService.evaluateCapsForEvent(
+          orgId,
+          meter.slug,
+          { additionalQuantity: dto.quantity, dimensions: effectiveDimensions },
+          occurredAt,
+          repoOverride,
+        );
+        for (const ev of evaluations) {
+          if (ev.hardCapExceeded) {
+            hardCapExceeded = true;
+            if (ev.cap.enforceHardCap && ev.cap.hardCapMicro !== null) {
+              throw new HttpException(
+                {
+                  statusCode: HttpStatus.TOO_MANY_REQUESTS,
+                  code: 'METER_HARD_CAP_EXCEEDED',
+                  message: `Hard cap exceeded for meter '${meter.slug}' (${formatMicroToDecimal(ev.projected)} / ${formatMicroToDecimal(ev.cap.hardCapMicro)})`,
+                  meterSlug: meter.slug,
+                  window: ev.cap.window,
+                  usedDecimal: formatMicroToDecimal(ev.projected),
+                  limitDecimal: formatMicroToDecimal(ev.cap.hardCapMicro),
+                },
+                HttpStatus.TOO_MANY_REQUESTS,
+              );
+            }
+          }
+          if (ev.softCapExceeded && ev.cap.softCapMicro !== null) {
+            capWarnings.push({
+              kind: 'METER_SOFT_CAP',
+              window: ev.cap.window,
+              meterSlug: meter.slug,
+              used: formatMicroToDecimal(ev.projected),
+              limit: formatMicroToDecimal(ev.cap.softCapMicro),
+            });
+          }
+          for (const _pct of ev.breachedThresholds) {
+            if (ev.thresholdLimitMicro !== null) {
+              capWarnings.push({
+                kind: 'PERIOD_THRESHOLD',
+                window: ev.cap.window,
+                meterSlug: meter.slug,
+                used: formatMicroToDecimal(ev.projected),
+                limit: formatMicroToDecimal(ev.thresholdLimitMicro),
+              });
+            }
+          }
+        }
+      }
+      return { capWarnings, hardCapExceeded };
+    };
+
     let saved: MeterEvent;
+    let capWarnings: CreditCapWarningDTO[];
+    let hardCapExceeded: boolean;
     try {
-      saved = await this.eventsRepo.save(row);
+      const txManager = this.eventsRepo.manager;
+      if (billable && this.capService && typeof txManager?.transaction === 'function') {
+        const result = await txManager.transaction(async (tx) => {
+          await tx.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', ['meter-cap', `${orgId}:${meter.id}`]);
+          const txEventsRepo = tx.getRepository(MeterEvent);
+          const capRes = await evaluateCaps(txEventsRepo);
+          const savedRow = await txEventsRepo.save(row);
+          return { savedRow, ...capRes };
+        });
+        saved = result.savedRow;
+        capWarnings = result.capWarnings;
+        hardCapExceeded = result.hardCapExceeded;
+      } else {
+        const capRes = await evaluateCaps();
+        capWarnings = capRes.capWarnings;
+        hardCapExceeded = capRes.hardCapExceeded;
+        saved = await this.eventsRepo.save(row);
+      }
     } catch (err) {
       if (dto.idempotencyKey && isMeterEventIdemViolation(err)) {
         const existing = await this.eventsRepo.findOneBy({
@@ -189,7 +222,7 @@ export class MeterEventsService {
         orgId,
         meterSlug: meter.slug,
         occurredAt: occurredAt.toISOString(),
-        dimensions: dto.dimensions,
+        dimensions: effectiveDimensions,
       };
       void this.jobs
         .add(JOB_NAMES.EVALUATE_METER_THRESHOLDS, job, { removeOnComplete: 1000, removeOnFail: 1000 })

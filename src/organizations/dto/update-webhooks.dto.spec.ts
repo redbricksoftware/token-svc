@@ -23,9 +23,12 @@ describe('UpdateWebhooksDto — webhook URL validation', () => {
     expect(errors.some((e) => e.property === 'billingWebhookUrl')).toBe(true);
   });
 
-  it('allows a private-IP https URL at the DTO layer (DNS guard is runtime, not class-validator)', async () => {
-    const errors = await errorsFor({ alertWebhookUrl: 'https://10.0.0.1/h' });
-    expect(errors.some((e) => e.property === 'alertWebhookUrl')).toBe(false);
+  it('rejects private/IMDS IP https URLs at the DTO layer via @IsPublicUrl()', async () => {
+    const privateErrs = await errorsFor({ alertWebhookUrl: 'https://10.0.0.1/h' });
+    expect(privateErrs.some((e) => e.property === 'alertWebhookUrl')).toBe(true);
+
+    const imdsErrs = await errorsFor({ billingWebhookUrl: 'https://169.254.169.254/latest' });
+    expect(imdsErrs.some((e) => e.property === 'billingWebhookUrl')).toBe(true);
   });
 
   it('accepts a well-formed https URL', async () => {
