@@ -19,6 +19,7 @@ function makeCtx(headers: Record<string, string | undefined>): { ctx: ExecutionC
     header: (name: string) => headers[name.toLowerCase()],
   };
   const ctx = {
+    getType: () => 'http',
     switchToHttp: () => ({ getRequest: () => req }),
   } as unknown as ExecutionContext;
   return { ctx, req };

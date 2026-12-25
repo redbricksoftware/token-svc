@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { MeterCapWindowENUM, MeterEventSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminOrgMetersController } from './admin-org-meters.controller.js';
 import type { MeterAggregationService } from '../services/meter-aggregation.service.js';
+import type { MeterAnalyticsService } from '../services/meter-analytics.service.js';
 import type { MeterCapService } from '../services/meter-cap.service.js';
 import type { MeterEventsService } from '../services/meter-events.service.js';
 import type { OrgFeeSchedulesService } from '../services/org-fee-schedules.service.js';
@@ -41,11 +42,13 @@ describe('AdminOrgMetersController', () => {
       check: jest.fn().mockResolvedValue({ canProceed: true, softCapExceeded: false, hardCapExceeded: false, usedMicro: '0', softCapMicro: null, hardCapMicro: null, window: MeterCapWindowENUM.MONTH }),
     };
     const agg = { buildOrgPeriodSummary: jest.fn().mockResolvedValue({ totalCents: '0', lines: [] }) };
+    const analytics = { getMeterBreakdown: jest.fn().mockResolvedValue({ totalQuantityDecimal: '0', buckets: [], groups: [] }) };
     const ctrl = new AdminOrgMetersController(
       events as unknown as MeterEventsService,
       fees as unknown as OrgFeeSchedulesService,
       caps as unknown as MeterCapService,
       agg as unknown as MeterAggregationService,
+      analytics as unknown as MeterAnalyticsService,
     );
 
     await expect(ctrl.listMeterEvents('o1', undefined, undefined, undefined, 'bad')).rejects.toBeInstanceOf(BadRequestException);

@@ -159,3 +159,79 @@ export async function fetchPinned<T>(rawUrl: string, init: RequestInit, consume:
     void agent.close().catch(() => undefined);
   }
 }
+
+/**
+ * Streaming-safe SSRF-pinned `fetch` adapter matching the standard `typeof fetch`
+ * signature (for Vercel AI SDK providers and custom OpenAI-compatible base URLs).
+ *
+ * Unlike `fetchPinned`, this returns a `Response` whose body stream is read AFTER
+ * `fetch()` resolves. The pinned `undici.Agent` is kept open until the response
+ * body stream finishes, errors, or is cancelled (or closed immediately if the
+ * response has no body).
+ */
+export function createPinnedFetch(field = 'url'): typeof fetch {
+  return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+    if (process.env.WEBHOOK_URL_POLICY_RELAXED === 'true' && !isDeployedEnv()) {
+      return fetch(rawUrl, { ...init, redirect: 'error' });
+    }
+
+    const { url, addresses } = await resolveAndValidatePinnedTarget(rawUrl, field);
+    const agent = buildPinnedAgent(addresses);
+    let closed = false;
+    const closeAgent = (): void => {
+      if (closed) return;
+      closed = true;
+      void agent.close().catch(() => undefined);
+    };
+
+    let resp: Response;
+    try {
+      resp = await pinnedFetch(url, {
+        ...init,
+        redirect: 'error',
+        dispatcher: agent,
+      } as RequestInit & { dispatcher: Agent });
+    } catch (err) {
+      closeAgent();
+      throw err;
+    }
+
+    if (!resp.body) {
+      closeAgent();
+      return resp;
+    }
+
+    const reader = resp.body.getReader();
+    const wrappedBody = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            closeAgent();
+            controller.close();
+            return;
+          }
+          controller.enqueue(value);
+        } catch (err) {
+          closeAgent();
+          controller.error(err);
+        }
+      },
+      async cancel(reason) {
+        try {
+          await reader.cancel(reason);
+        } finally {
+          closeAgent();
+        }
+      },
+    });
+
+    return new Response(wrappedBody, {
+      status: resp.status,
+      statusText: resp.statusText,
+      headers: resp.headers,
+    });
+  };
+}

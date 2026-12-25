@@ -80,6 +80,9 @@ export class CreateMeterRateCardDto implements CreateMeterRateCardDTO {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(8) currency?: string;
   @ApiPropertyOptional() @IsOptional() @IsNumberString({ no_symbols: true }) unitPriceMicroCents?: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsNumberString({ no_symbols: true }) packageSizeMicro?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsString() includedQuantity?: string;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsNumberString({ no_symbols: true }) minimumChargeCents?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsNumberString({ no_symbols: true }) maximumChargeCents?: string | null;
   @ApiPropertyOptional({ type: [PricingTierDto], nullable: true })
   @IsOptional()
   @IsArray()
@@ -202,6 +205,10 @@ export function toMeterRateCardDTO(c: MeterRateCard): MeterRateCardDTO {
     currency: c.currency,
     unitPriceMicroCents: c.unitPriceMicroCents.toString(),
     packageSizeMicro: c.packageSizeMicro === null ? null : c.packageSizeMicro.toString(),
+    includedQuantityMicro: (c.includedQuantityMicro ?? 0n).toString(),
+    includedQuantityDecimal: formatMicroToDecimal(c.includedQuantityMicro ?? 0n),
+    minimumChargeCents: c.minimumChargeCents == null ? null : c.minimumChargeCents.toString(),
+    maximumChargeCents: c.maximumChargeCents == null ? null : c.maximumChargeCents.toString(),
     tiers: c.tiers,
     effectiveFrom: c.effectiveFrom.toISOString(),
     publishedAt: c.publishedAt ? c.publishedAt.toISOString() : null,

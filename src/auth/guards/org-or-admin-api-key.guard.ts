@@ -1,19 +1,22 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
-import { Request } from 'express';
 import { ApiKeyService } from '../services/api-key.service.js';
+import { resolveNonHttpCaller, type RequestWithApiAuth } from './auth-context.helper.js';
 
 @Injectable()
 export class OrgOrAdminApiKeyGuard implements CanActivate {
   constructor(private readonly apiKeys: ApiKeyService) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
-    const req = ctx.switchToHttp().getRequest<
-      Request & {
-        orgId?: string;
-        apiKeyId?: string;
-        apiKey?: { id: string; scope: 'org' | 'admin' };
+    const type = ctx.getType<string>();
+    if (type === 'ai' || type === 'mcp') {
+      const caller = resolveNonHttpCaller(ctx);
+      if (!caller) {
+        throw new UnauthorizedException('Authenticated org or admin scope required');
       }
-    >();
+      return true;
+    }
+
+    const req = ctx.switchToHttp().getRequest<RequestWithApiAuth>();
 
     const adminKey = req.header('x-admin-key');
     if (adminKey) {

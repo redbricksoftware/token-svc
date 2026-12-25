@@ -51,6 +51,15 @@ export class MeterRateCard {
   @Column({ name: 'package_size_micro', type: 'bigint', nullable: true, transformer: bigintTransformer })
   packageSizeMicro!: bigint | null;
 
+  @Column({ name: 'included_quantity_micro', type: 'bigint', default: '0', transformer: bigintTransformer })
+  includedQuantityMicro: bigint = 0n;
+
+  @Column({ name: 'minimum_charge_cents', type: 'bigint', nullable: true, transformer: bigintTransformer })
+  minimumChargeCents!: bigint | null;
+
+  @Column({ name: 'maximum_charge_cents', type: 'bigint', nullable: true, transformer: bigintTransformer })
+  maximumChargeCents!: bigint | null;
+
   @Column({ name: 'tiers', type: 'jsonb', nullable: true })
   tiers!: PricingTierDTO[] | null;
 

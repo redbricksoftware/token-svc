@@ -145,6 +145,58 @@ export class EnvVars {
   @IsOptional()
   @IsString()
   LOG_LEVEL?: string;
+
+  @IsOptional()
+  @IsIn(['anthropic', 'openai', 'google', 'openai-compatible'])
+  AI_PROVIDER?: string;
+
+  @IsOptional()
+  @IsString()
+  AI_MODEL?: string;
+
+  @IsOptional()
+  @IsString()
+  AI_API_KEY?: string;
+
+  @IsOptional()
+  @IsString()
+  AI_BASE_URL?: string;
+
+  @IsOptional()
+  @IsString()
+  AI_ENCRYPTION_KEY?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  AI_MAX_STEPS?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(100)
+  AI_MAX_TOKENS?: number;
+
+  @IsOptional()
+  @IsString()
+  AI_MAX_COST_USD?: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  AI_MCP_ENABLED?: string;
+
+  @IsOptional()
+  @IsString()
+  AI_SELF_METER_ORG_ID?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  THROTTLE_AI_RPM?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1000)
+  AI_TIMEOUT_MS?: number;
 }
 
 export function validateEnv(config: Record<string, unknown>) {
@@ -166,6 +218,9 @@ export function validateEnv(config: Record<string, unknown>) {
   }
   if (validated.NODE_ENV === 'production' && validated.DATABASE_SSL !== 'true') {
     throw new Error('Env validation failed: DATABASE_SSL must be "true" in production.');
+  }
+  if (validated.AI_ENCRYPTION_KEY && !/^[0-9a-fA-F]{64}$/.test(validated.AI_ENCRYPTION_KEY)) {
+    throw new Error('Env validation failed: AI_ENCRYPTION_KEY must be a 64-char (32-byte) hex string.');
   }
   return validated;
 }

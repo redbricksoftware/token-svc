@@ -4,6 +4,8 @@ import { CreditRateCards1700000000002 } from './1700000000002-credit-rate-cards.
 import { MetersFeesAndRating1700000000003 } from './1700000000003-meters-fees-and-rating.js';
 import { MeterCapsAndBillingTargets1700000000004 } from './1700000000004-meter-caps-and-billing-targets.js';
 import { CapAlertsAndWebhookDeliveries1700000000005 } from './1700000000005-cap-alerts-and-webhook-deliveries.js';
+import { AiSettings1700000000006 } from './1700000000006-ai-settings.js';
+import { PlansEntitlementsAndRateCardTerms1700000000007 } from './1700000000007-plans-entitlements-and-rate-card-terms.js';
 
 export const MIGRATIONS = [
   InitialSchema1700000000000,
@@ -12,4 +14,6 @@ export const MIGRATIONS = [
   MetersFeesAndRating1700000000003,
   MeterCapsAndBillingTargets1700000000004,
   CapAlertsAndWebhookDeliveries1700000000005,
+  AiSettings1700000000006,
+  PlansEntitlementsAndRateCardTerms1700000000007,
 ];

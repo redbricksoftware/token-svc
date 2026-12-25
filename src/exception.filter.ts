@@ -39,6 +39,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly isDev = process.env.NODE_ENV !== 'production';
 
   catch(exception: unknown, host: ArgumentsHost): void {
+    if (host.getType<string>() !== 'http') {
+      throw exception;
+    }
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();

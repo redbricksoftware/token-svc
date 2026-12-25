@@ -18,11 +18,15 @@ import { AlertsModule } from './alerts/alerts.module.js';
 import { BillingExportModule } from './billing-export/billing-export.module.js';
 import { BillingTargetsModule } from './billing-targets/billing-targets.module.js';
 import { MetersModule } from './meters/meters.module.js';
+import { PlansModule } from './plans/plans.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { ReconModule } from './recon/recon.module.js';
 import { BullConnection, BullConnectionModule } from './shared/bull-connection.js';
 import { RedisModule } from './shared/redis.module.js';
 import { ApiKeyThrottlerModule } from './auth/throttler/api-key-throttler.module.js';
+import { TokenAiModule } from './ai/ai.module.js';
+import { AdminMetersBillingAiTools } from './ai/tools/admin-meters-billing-ai.tools.js';
+import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
 
 @Module({
   imports: [
@@ -64,7 +68,13 @@ import { ApiKeyThrottlerModule } from './auth/throttler/api-key-throttler.module
     AlertsModule,
     BillingExportModule,
     MetersModule,
+    PlansModule,
     BillingTargetsModule,
+    TokenAiModule.register(
+      { includeMeterTools: true, includeBillingTargetTools: true },
+      [MetersModule, BillingTargetsModule],
+      [OrgMetersAiTools, AdminMetersBillingAiTools],
+    ),
     JobsModule,
     ReconModule,
   ],

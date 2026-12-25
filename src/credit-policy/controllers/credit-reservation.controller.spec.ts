@@ -89,7 +89,7 @@ describe('CreditReservationController', () => {
   it('threads reservationId into consume()', async () => {
     consume.mockResolvedValue({ consumed: true, status: 'consumed' });
     const result = await controller.consume(ORG, { reservationId: 'res-1' });
-    expect(consume).toHaveBeenCalledWith(ORG, 'res-1');
+    expect(consume).toHaveBeenCalledWith(ORG, 'res-1', undefined);
     expect(result).toEqual({ consumed: true, status: 'consumed' });
   });
 });

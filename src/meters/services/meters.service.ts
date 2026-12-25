@@ -85,6 +85,18 @@ export class MetersService {
     ) {
       throw new BadRequestException(`${dto.pricingModel} pricing requires at least one tier`);
     }
+    const includedQuantityMicro =
+      dto.includedQuantity !== undefined && dto.includedQuantity !== ''
+        ? parseDecimalToMicro(dto.includedQuantity, 'includedQuantity')
+        : 0n;
+    const minimumChargeCents =
+      dto.minimumChargeCents != null && dto.minimumChargeCents !== '' ? BigInt(dto.minimumChargeCents) : null;
+    const maximumChargeCents =
+      dto.maximumChargeCents != null && dto.maximumChargeCents !== '' ? BigInt(dto.maximumChargeCents) : null;
+    if (minimumChargeCents !== null && maximumChargeCents !== null && minimumChargeCents > maximumChargeCents) {
+      throw new BadRequestException('minimumChargeCents cannot exceed maximumChargeCents');
+    }
+
     const card = this.rateCardsRepo.create({
       meterId,
       orgId: dto.orgId ?? null,
@@ -94,6 +106,9 @@ export class MetersService {
       currency: dto.currency ?? 'USD',
       unitPriceMicroCents: dto.unitPriceMicroCents ? BigInt(dto.unitPriceMicroCents) : 0n,
       packageSizeMicro: dto.packageSizeMicro ? BigInt(dto.packageSizeMicro) : null,
+      includedQuantityMicro,
+      minimumChargeCents,
+      maximumChargeCents,
       tiers: dto.tiers ?? null,
       effectiveFrom: dto.effectiveFrom ? new Date(dto.effectiveFrom) : new Date(),
     });
@@ -163,6 +178,10 @@ export class MetersService {
       pricingModel: card.pricingModel,
       quantityMicro: quantityMicro.toString(),
       quantityDecimal: formatMicroToDecimal(quantityMicro),
+      includedQuantityDecimal: formatMicroToDecimal(rated.includedQuantityMicro),
+      billableQuantityDecimal: formatMicroToDecimal(rated.billableQuantityMicro),
+      minimumChargeCents: card.minimumChargeCents === null ? null : card.minimumChargeCents.toString(),
+      maximumChargeCents: card.maximumChargeCents === null ? null : card.maximumChargeCents.toString(),
       totalMicroCents: rated.totalMicroCents.toString(),
       totalCents: rated.totalCents.toString(),
       totalUsd: centsToUsdString(rated.totalCents),

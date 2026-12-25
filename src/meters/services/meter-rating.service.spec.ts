@@ -75,4 +75,49 @@ describe('meter-rating.service', () => {
     // 15 units hits second tier => 15 * $0.60 = $9.00
     expect(rateQuantityMicro(15_000_000n, card).totalCents).toBe(900n);
   });
+
+  it('applies includedQuantityMicro free tier before rating across models', () => {
+    const card = {
+      pricingModel: PricingModelENUM.PER_UNIT,
+      unitPriceMicroCents: 100_000_000n, // $1.00/unit
+      packageSizeMicro: null,
+      includedQuantityMicro: 10_000_000n, // 10 free units
+      tiers: null,
+    };
+
+    // Within free tier => $0.00
+    const under = rateQuantityMicro(7_500_000n, card);
+    expect(under.includedQuantityMicro).toBe(10_000_000n);
+    expect(under.billableQuantityMicro).toBe(0n);
+    expect(under.totalCents).toBe(0n);
+
+    // 12.5 units with 10 free => 2.5 billable => $2.50
+    const over = rateQuantityMicro(12_500_000n, card);
+    expect(over.billableQuantityMicro).toBe(2_500_000n);
+    expect(over.totalCents).toBe(250n);
+  });
+
+  it('applies minimumChargeCents floor and maximumChargeCents ceiling commitments', () => {
+    const card = {
+      pricingModel: PricingModelENUM.GRADUATED,
+      unitPriceMicroCents: 0n,
+      packageSizeMicro: null,
+      includedQuantityMicro: 5_000_000n, // 5 free units
+      minimumChargeCents: 500n, // $5.00 min
+      maximumChargeCents: 2000n, // $20.00 max
+      tiers: [
+        { upToUnitsMicro: '10000000', unitPriceMicroCents: '200000000' }, // $2/unit
+        { upToUnitsMicro: null, unitPriceMicroCents: '100000000' }, // $1/unit
+      ],
+    };
+
+    // 0 units still pays $5.00 min
+    expect(rateQuantityMicro(0n, card).totalCents).toBe(500n);
+    // 6 units -> 1 billable @ $2 = $2 -> floored to $5.00
+    expect(rateQuantityMicro(6_000_000n, card).totalCents).toBe(500n);
+    // 10 units -> 5 billable @ $2 = $10 (within [5, 20])
+    expect(rateQuantityMicro(10_000_000n, card).totalCents).toBe(1000n);
+    // 50 units -> 45 billable -> $20 + $35 = $55 -> capped at $20.00
+    expect(rateQuantityMicro(50_000_000n, card).totalCents).toBe(2000n);
+  });
 });

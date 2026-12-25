@@ -57,6 +57,7 @@ See `.env.example` for the full list including mailer settings.
 | `1700000000003-meters-fees-and-rating` | `meters`, `meter_events`, `meter_rate_cards`, `org_fee_schedules` |
 | `1700000000004-meter-caps-and-billing-targets` | `org_meter_caps`, `billing_targets`, `billing_submissions` |
 | `1700000000005-cap-alerts-and-webhook-deliveries` | `organizations.alert_event_filter`, `org_meter_caps.threshold_percents` & `enforce_hard_cap`, `meter_alert_state`, `webhook_deliveries` |
+| `1700000000007-plans-entitlements-and-rate-card-terms` | `meter_rate_cards.included_quantity_micro` / `minimum_charge_cents` / `maximum_charge_cents`, `plans`, `org_plan_assignments` |
 
 ---
 
@@ -75,13 +76,14 @@ See `.env.example` for the full list including mailer settings.
 - **Org-scoped (`Authorization: Bearer tok_live_*`):**
   - Token usage: `POST /v1/usage`, `POST /v1/usage/batch`
   - Meter usage: `POST /v1/meter-events`, `POST /v1/meter-events/batch`
-  - Credits & caps: `GET /v1/credit/rate-cards` (org or admin key), `GET /v1/organizations/:orgId/credit/balance`, `POST /v1/organizations/:orgId/credit/estimate`, `POST /v1/meters/:meterSlug/check`
+  - Credits, entitlements & caps: `GET /v1/credit/rate-cards` (org or admin key), `GET /v1/organizations/:orgId/credit/balance`, `POST /v1/organizations/:orgId/credit/estimate`, `POST /v1/meters/:meterSlug/check`, `GET /v1/entitlements`, `GET /v1/meter-usage/summary`, `GET /v1/meter-usage/breakdown`
 - **Admin-scoped (`X-Admin-Key: tok_admin_*`):**
   - Usage: `POST /v1/admin/usage`, `POST /v1/admin/usage/batch`, `GET /v1/admin/usage/:orgId/rollups`, `GET /v1/admin/usage/:orgId/breakdown`, `GET /v1/admin/cost/cross-org-summary`
   - Credit peg, rate cards & recon: `GET|POST /v1/admin/credit/peg`, `GET|POST /v1/admin/credit/rate-cards`, `GET|PATCH|DELETE /v1/admin/credit/rate-cards/:id`, `POST .../publish|retire`, `GET .../margin-readout`, `GET /v1/admin/credit/reconciliation`
   - Credit grants: `GET|POST /v1/admin/organizations/:orgId/credit/grants`
   - Meters & rating: `GET|POST /v1/admin/meters`, `PATCH /v1/admin/meters/:id`, `GET|POST /v1/admin/meters/:meterId/rate-cards`, `POST /v1/admin/meters/rate-cards/:id/publish|retire|simulate`
-  - Org meter events, fees & caps: `POST /v1/admin/meter-events`, `POST /v1/admin/meter-events/batch`, `GET /v1/admin/organizations/:orgId/meter-events`, `POST .../meter-events/:eventId/void`, `GET .../rating-summary`, `GET|POST|PATCH|DELETE .../fee-schedules`, `GET|POST|PATCH|DELETE .../meter-caps`, `POST .../meters/:meterSlug/check`
+  - Org meter events, fees & caps: `POST /v1/admin/meter-events`, `POST /v1/admin/meter-events/batch`, `GET /v1/admin/organizations/:orgId/meter-events`, `POST .../meter-events/:eventId/void`, `GET .../rating-summary`, `GET .../meter-usage/breakdown`, `GET|POST|PATCH|DELETE .../fee-schedules`, `GET|POST|PATCH|DELETE .../meter-caps`, `POST .../meters/:meterSlug/check`
+  - Plans, entitlements & cross-org rating: `GET|POST /v1/admin/plans`, `GET|PATCH|DELETE /v1/admin/plans/:id`, `GET|PUT|DELETE /v1/admin/organizations/:orgId/plan`, `GET /v1/admin/organizations/:orgId/entitlements`, `GET /v1/admin/rating/cross-org-summary`
   - Billing targets & submissions: `GET|POST /v1/admin/billing-targets`, `GET|PATCH|DELETE /v1/admin/billing-targets/:id`, `POST .../preview|submit`, `GET /v1/admin/billing-submissions` (cursor-paginated), `GET /v1/admin/billing-submissions/:id/csv`, `POST /v1/admin/billing-submissions/:id/replay`
   - Webhook observability & test ping: `GET|PUT /v1/admin/organizations/:orgId/webhooks` (supports `alertEventFilter`), `GET /v1/admin/organizations/:orgId/webhooks/deliveries` (cursor-paginated), `POST .../deliveries/:deliveryId/replay`, `POST .../webhooks/test`
 

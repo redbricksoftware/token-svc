@@ -169,8 +169,9 @@ export class MeterAggregationService {
     const activeMeters = (await this.meters.listMeters()).filter((m) => m.isActive);
     for (const meter of activeMeters) {
       const qtyMicro = await this.aggregateMeter(orgId, meter, from, to);
-      if (qtyMicro === 0n) continue;
       const card = await this.meters.resolveActiveRateCard(meter.id, orgId, to);
+      const hasMinCharge = card?.minimumChargeCents !== null && card?.minimumChargeCents !== undefined && card.minimumChargeCents > 0n;
+      if (qtyMicro === 0n && !hasMinCharge) continue;
       const rated = card ? rateQuantityMicro(qtyMicro, card, peg) : { totalMicroCents: 0n, totalCents: 0n, effectiveUnitPriceMicroCents: 0n, creditsMicro: 0n };
       lines.push({
         kind: 'METER',

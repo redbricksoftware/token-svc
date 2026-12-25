@@ -1,19 +1,22 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
-import { Request } from 'express';
 import { ApiKeyService } from '../services/api-key.service.js';
+import { resolveNonHttpCaller, type RequestWithApiAuth } from './auth-context.helper.js';
 
 @Injectable()
 export class OrgApiKeyGuard implements CanActivate {
   constructor(private readonly apiKeys: ApiKeyService) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
-    const req = ctx.switchToHttp().getRequest<
-      Request & {
-        orgId?: string;
-        apiKeyId?: string;
-        apiKey?: { id: string; scope: 'org' | 'admin' };
+    const type = ctx.getType<string>();
+    if (type === 'ai' || type === 'mcp') {
+      const caller = resolveNonHttpCaller(ctx);
+      if (!caller || caller.scope !== 'org' || !caller.orgId) {
+        throw new UnauthorizedException('Org scope with orgId required');
       }
-    >();
+      return true;
+    }
+
+    const req = ctx.switchToHttp().getRequest<RequestWithApiAuth>();
     const header = req.header('authorization') ?? '';
     const match = /^Bearer\s+(tok_live_\S+)$/.exec(header);
     if (!match) throw new UnauthorizedException('Missing or malformed Authorization header');

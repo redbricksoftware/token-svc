@@ -292,6 +292,7 @@ describe('AdminOrganizationsController — GET :id/webhooks', () => {
       orgId: ORG_ID,
       alertWebhookUrl: 'https://hooks.example.com/alerts',
       alertWebhookConfigured: true,
+      alertEventFilter: null,
       billingWebhookUrl: null,
       billingWebhookConfigured: false,
       emailRecipients: ['ops@example.com'],

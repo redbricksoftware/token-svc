@@ -18,6 +18,8 @@ import { MeterEvent } from './meters/entities/meter-event.entity.js';
 import { MeterRateCard } from './meters/entities/meter-rate-card.entity.js';
 import { OrgFeeSchedule } from './meters/entities/org-fee-schedule.entity.js';
 import { OrgMeterCap } from './meters/entities/org-meter-cap.entity.js';
+import { Plan } from './plans/entities/plan.entity.js';
+import { OrgPlanAssignment } from './plans/entities/org-plan-assignment.entity.js';
 import { BillingTarget } from './billing-targets/entities/billing-target.entity.js';
 import { BillingSubmission } from './billing-targets/entities/billing-submission.entity.js';
 import { CreditGrantDraw } from './credit/entities/credit-grant-draw.entity.js';
@@ -33,6 +35,7 @@ import { OrgCreditPolicy } from './organizations/entities/org-credit-policy.enti
 import { Organization } from './organizations/entities/organization.entity.js';
 import { UsageEvent } from './usage/entities/usage-event.entity.js';
 import { UsageRollup } from './usage/entities/usage-rollup.entity.js';
+import { AiSettings } from './ai/entities/ai-settings.entity.js';
 import { MIGRATIONS } from './migrations/index.js';
 
 loadEnv();
@@ -54,6 +57,8 @@ export const ENTITIES = [
   MeterRateCard,
   OrgFeeSchedule,
   OrgMeterCap,
+  Plan,
+  OrgPlanAssignment,
   BillingTarget,
   BillingSubmission,
   CreditGrant,
@@ -69,6 +74,7 @@ export const ENTITIES = [
   Organization,
   UsageEvent,
   UsageRollup,
+  AiSettings,
 ];
 
 export const DB_STATEMENT_TIMEOUT_MS = parsePositiveIntEnv('DB_STATEMENT_TIMEOUT_MS', 30_000);

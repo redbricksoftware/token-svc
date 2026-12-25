@@ -6,7 +6,7 @@
  */
 import { EventEmitter } from 'node:events';
 import type { NextFunction, Request, Response } from 'express';
-import { applyRequestDeadlineMiddleware, isCsvStreamRoute, requestDeadlineMiddleware, resolveRequestDeadlineMs } from './request-deadline.middleware.js';
+import { applyRequestDeadlineMiddleware, isAiStreamRoute, isCsvStreamRoute, requestDeadlineMiddleware, resolveRequestDeadlineMs } from './request-deadline.middleware.js';
 
 class FakeResponse extends EventEmitter {
   headersSent = false;
@@ -162,6 +162,18 @@ describe('requestDeadlineMiddleware', () => {
     const next: NextFunction = jest.fn();
 
     requestDeadlineMiddleware(req, res as unknown as Response, next);
+    jest.advanceTimersByTime(10 * 60 * 1000);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it.each(['/v1/admin/ai/chat', '/v1/ai/chat', '/v1/mcp', '/v1/mcp/stream'])('skips the deadline for AI/MCP streaming route %s', (path) => {
+    expect(isAiStreamRoute(path)).toBe(true);
+    const req = makeReq(path);
+    const res = new FakeResponse();
+    const next: NextFunction = jest.fn();
+
+    requestDeadlineMiddleware(req, res as unknown as Response, next);
+    expect(next).toHaveBeenCalledTimes(1);
     jest.advanceTimersByTime(10 * 60 * 1000);
     expect(res.status).not.toHaveBeenCalled();
   });

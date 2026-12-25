@@ -28,8 +28,9 @@ function makeResponse(): CapturedResponse {
   return { res, statusOf: () => capturedStatus, bodyOf: () => capturedBody };
 }
 
-function makeHost(res: Response): ArgumentsHost {
+function makeHost(res: Response, type = 'http'): ArgumentsHost {
   return {
+    getType: () => type,
     switchToHttp: () => ({
       getResponse: () => res,
       getRequest: () => ({ method: 'GET', originalUrl: '/v1/test', path: '/v1/test' }),
@@ -116,5 +117,15 @@ describe('GlobalExceptionFilter', () => {
     expect(logged).toContain('23505');
     expect(logged).not.toMatch(/the-parameter|the-detail/);
     expect(bodyOf().message).toBe('Internal server error');
+  });
+
+  it.each(['ai', 'mcp'])('re-throws exceptions directly for non-HTTP %s contexts', (type) => {
+    const err = new BadRequestException('tool validation failed');
+    const host = {
+      getType: () => type,
+      switchToHttp: jest.fn(),
+    } as unknown as ArgumentsHost;
+    expect(() => filter.catch(err, host)).toThrow(err);
+    expect(host.switchToHttp).not.toHaveBeenCalled();
   });
 });

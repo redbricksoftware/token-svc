@@ -42,10 +42,15 @@ export interface RateableCard {
   pricingModel: PricingModelENUM;
   unitPriceMicroCents: bigint;
   packageSizeMicro: bigint | null;
+  includedQuantityMicro?: bigint;
+  minimumChargeCents?: bigint | null;
+  maximumChargeCents?: bigint | null;
   tiers: PricingTierDTO[] | null;
 }
 
 export interface RatingResult {
+  includedQuantityMicro: bigint;
+  billableQuantityMicro: bigint;
   totalMicroCents: bigint;
   totalCents: bigint;
   effectiveUnitPriceMicroCents: bigint;
@@ -83,20 +88,26 @@ export function rateQuantityMicro(
     throw new BadRequestException('quantity must be non-negative');
   }
 
+  const includedQuantityMicro = card.includedQuantityMicro ?? 0n;
+  if (includedQuantityMicro < 0n) {
+    throw new BadRequestException('includedQuantityMicro must be non-negative');
+  }
+  const billableQuantityMicro = quantityMicro > includedQuantityMicro ? quantityMicro - includedQuantityMicro : 0n;
+
   let totalMicroCents = 0n;
 
   switch (card.pricingModel) {
     case PricingModelENUM.PER_UNIT: {
-      totalMicroCents = roundDiv(quantityMicro * card.unitPriceMicroCents, MICRO_UNITS_PER_UNIT);
+      totalMicroCents = roundDiv(billableQuantityMicro * card.unitPriceMicroCents, MICRO_UNITS_PER_UNIT);
       break;
     }
     case PricingModelENUM.PACKAGE: {
       const pkgSize = card.packageSizeMicro ?? MICRO_UNITS_PER_UNIT;
       if (pkgSize <= 0n) throw new BadRequestException('packageSizeMicro must be positive');
-      if (quantityMicro === 0n) {
+      if (billableQuantityMicro === 0n) {
         totalMicroCents = 0n;
       } else {
-        const packages = (quantityMicro + pkgSize - 1n) / pkgSize;
+        const packages = (billableQuantityMicro + pkgSize - 1n) / pkgSize;
         totalMicroCents = packages * card.unitPriceMicroCents;
       }
       break;
@@ -105,9 +116,9 @@ export function rateQuantityMicro(
       const ordered = sortedTiers(card.tiers);
       let prevCap = 0n;
       for (const tier of ordered) {
-        if (quantityMicro <= prevCap) break;
+        if (billableQuantityMicro <= prevCap) break;
         const cap = parseTierCap(tier);
-        const upper = cap === null ? quantityMicro : quantityMicro < cap ? quantityMicro : cap;
+        const upper = cap === null ? billableQuantityMicro : billableQuantityMicro < cap ? billableQuantityMicro : cap;
         const slice = upper - prevCap;
         if (slice > 0n) {
           totalMicroCents += roundDiv(slice * BigInt(tier.unitPriceMicroCents), MICRO_UNITS_PER_UNIT);
@@ -120,17 +131,26 @@ export function rateQuantityMicro(
     }
     case PricingModelENUM.VOLUME: {
       const ordered = sortedTiers(card.tiers);
-      if (quantityMicro > 0n && ordered.length > 0) {
+      if (billableQuantityMicro > 0n && ordered.length > 0) {
         const matched =
           ordered.find((t) => {
             const cap = parseTierCap(t);
-            return cap === null || quantityMicro <= cap;
+            return cap === null || billableQuantityMicro <= cap;
           }) ?? ordered[ordered.length - 1]!;
-        totalMicroCents = roundDiv(quantityMicro * BigInt(matched.unitPriceMicroCents), MICRO_UNITS_PER_UNIT);
+        totalMicroCents = roundDiv(billableQuantityMicro * BigInt(matched.unitPriceMicroCents), MICRO_UNITS_PER_UNIT);
         totalMicroCents += centsToMicro(matched.flatFeeCents);
       }
       break;
     }
+  }
+
+  if (card.minimumChargeCents !== null && card.minimumChargeCents !== undefined) {
+    const minMicro = card.minimumChargeCents * MICROS_PER_CENT;
+    if (totalMicroCents < minMicro) totalMicroCents = minMicro;
+  }
+  if (card.maximumChargeCents !== null && card.maximumChargeCents !== undefined) {
+    const maxMicro = card.maximumChargeCents * MICROS_PER_CENT;
+    if (totalMicroCents > maxMicro) totalMicroCents = maxMicro;
   }
 
   const totalCents = totalMicroCents === 0n ? 0n : microCentsToCentsCeil(totalMicroCents);
@@ -141,5 +161,12 @@ export function rateQuantityMicro(
       ? roundDiv(totalMicroCents * MICRO_CREDITS_PER_CREDIT, creditPegMicroCents)
       : 0n;
 
-  return { totalMicroCents, totalCents, effectiveUnitPriceMicroCents, creditsMicro };
+  return {
+    includedQuantityMicro,
+    billableQuantityMicro,
+    totalMicroCents,
+    totalCents,
+    effectiveUnitPriceMicroCents,
+    creditsMicro,
+  };
 }

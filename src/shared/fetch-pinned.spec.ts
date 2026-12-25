@@ -35,7 +35,7 @@ class FakeAgent {
 const fetchMock = jest.fn();
 jestEsm.unstable_mockModule('undici', () => ({ Agent: FakeAgent, fetch: fetchMock }));
 
-const { fetchPinned, resolveAndValidatePinnedTarget, SsrfPolicyError } = await import('./fetch-pinned.js');
+const { fetchPinned, createPinnedFetch, resolveAndValidatePinnedTarget, SsrfPolicyError } = await import('./fetch-pinned.js');
 
 describe('resolveAndValidatePinnedTarget', () => {
   beforeEach(() => {
@@ -270,5 +270,73 @@ describe('fetchPinned', () => {
       expect(fetchMock).not.toHaveBeenCalled();
       expect(agentInstances).toHaveLength(0);
     });
+  });
+});
+
+describe('createPinnedFetch (streaming-safe SSRF fetch)', () => {
+  const originalRelaxed = process.env.WEBHOOK_URL_POLICY_RELAXED;
+  const originalNodeEnv = process.env.NODE_ENV;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    agentInstances.length = 0;
+    delete process.env.WEBHOOK_URL_POLICY_RELAXED;
+    process.env.NODE_ENV = 'test';
+  });
+
+  afterAll(() => {
+    if (originalRelaxed == null) delete process.env.WEBHOOK_URL_POLICY_RELAXED;
+    else process.env.WEBHOOK_URL_POLICY_RELAXED = originalRelaxed;
+    if (originalNodeEnv == null) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  });
+
+  it('rejects private/metadata targets before calling fetch', async () => {
+    const pinned = createPinnedFetch('baseUrl');
+    await expect(pinned('http://169.254.169.254/v1/chat/completions')).rejects.toBeInstanceOf(SsrfPolicyError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the pinned Agent open while streaming chunks and closes it when done', async () => {
+    dns.lookup.mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }]);
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('chunk-1'));
+        controller.enqueue(encoder.encode('chunk-2'));
+        controller.close();
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(body, { status: 200 }));
+
+    const pinned = createPinnedFetch('baseUrl');
+    const resp = await pinned('https://llm.example.com/v1/chat/completions', { method: 'POST' });
+
+    // Agent MUST still be open immediately after fetch() resolves so the stream can drain.
+    expect(agentInstances).toHaveLength(1);
+    expect(agentInstances[0].close).not.toHaveBeenCalled();
+
+    const text = await resp.text();
+    expect(text).toBe('chunk-1chunk-2');
+    expect(agentInstances[0].close).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the pinned Agent when the response stream is cancelled', async () => {
+    dns.lookup.mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }]);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('first'));
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(body, { status: 200 }));
+
+    const pinned = createPinnedFetch('baseUrl');
+    const resp = await pinned('https://llm.example.com/stream');
+    const reader = resp.body!.getReader();
+    await reader.read();
+    expect(agentInstances[0].close).not.toHaveBeenCalled();
+
+    await reader.cancel('client-closed');
+    expect(agentInstances[0].close).toHaveBeenCalledTimes(1);
   });
 });

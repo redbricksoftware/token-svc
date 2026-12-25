@@ -29,6 +29,17 @@ export function isCsvStreamRoute(path: string): boolean {
   return CSV_STREAM_ROUTE_PATTERNS.some((re) => re.test(path));
 }
 
+/** Long-lived streaming AI chat and MCP Streamable HTTP routes that own their own timeouts/keep-alives. */
+const AI_STREAM_ROUTE_PATTERNS: RegExp[] = [/^\/v1\/admin\/ai\/chat$/, /^\/v1\/ai\/chat$/, /^\/v1\/mcp(\/|$)/];
+
+export function isAiStreamRoute(path: string): boolean {
+  return AI_STREAM_ROUTE_PATTERNS.some((re) => re.test(path));
+}
+
+export function isStreamingRoute(path: string): boolean {
+  return isCsvStreamRoute(path) || isAiStreamRoute(path);
+}
+
 /**
  * RES-TOK-2: bounds how long token-svc will hold a request open before giving
  * up and answering 503, so a wedged/degraded Postgres (or any other slow
@@ -55,7 +66,7 @@ export function isCsvStreamRoute(path: string): boolean {
  * event-loop scheduling).
  */
 export function requestDeadlineMiddleware(req: Request, res: Response, next: NextFunction): void {
-  if (isCsvStreamRoute(req.path)) {
+  if (isStreamingRoute(req.path)) {
     next();
     return;
   }

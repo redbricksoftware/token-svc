@@ -29,6 +29,6 @@ import { AdminCrossOrgCostController } from './controllers/admin-cross-org-cost.
   ],
   controllers: [UsageController, AdminUsageController, AdminCrossOrgCostController],
   providers: [CostService, UsageService, UsageAggregationService, CrossOrgCostSummaryService],
-  exports: [UsageService, CostService, UsageAggregationService, TypeOrmModule],
+  exports: [UsageService, CostService, UsageAggregationService, CrossOrgCostSummaryService, TypeOrmModule],
 })
 export class UsageModule {}

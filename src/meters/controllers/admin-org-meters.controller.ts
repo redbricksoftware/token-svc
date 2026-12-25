@@ -17,6 +17,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import type {
   MeterCapCheckResponseDTO,
   MeterEventRowDTO,
+  MeterUsageBreakdownResponseDTO,
   OrgFeeScheduleDTO,
   OrgMeterCapDTO,
   OrgPeriodRatingSummaryDTO,
@@ -36,6 +37,7 @@ import {
   VoidMeterEventDto,
 } from '../dto/meters.dto.js';
 import { MeterAggregationService } from '../services/meter-aggregation.service.js';
+import { MeterAnalyticsService } from '../services/meter-analytics.service.js';
 import { MeterCapService } from '../services/meter-cap.service.js';
 import { MeterEventsService } from '../services/meter-events.service.js';
 import { OrgFeeSchedulesService } from '../services/org-fee-schedules.service.js';
@@ -51,6 +53,7 @@ export class AdminOrgMetersController {
     private readonly fees: OrgFeeSchedulesService,
     private readonly caps: MeterCapService,
     private readonly agg: MeterAggregationService,
+    private readonly analytics: MeterAnalyticsService,
   ) {}
 
   @Get('meter-events')
@@ -97,6 +100,25 @@ export class AdminOrgMetersController {
       throw new BadRequestException('from and to must be valid ISO-8601 dates with from < to');
     }
     return this.agg.buildOrgPeriodSummary(orgId, fromDate, toDate);
+  }
+
+  @Get('meter-usage/breakdown')
+  @ApiOperation({ summary: 'Time-bucketed meter usage breakdown with optional dimension/subject grouping.' })
+  @ApiQuery({ name: 'meterSlug', required: true })
+  @ApiQuery({ name: 'from', required: true })
+  @ApiQuery({ name: 'to', required: true })
+  @ApiQuery({ name: 'granularity', required: false, enum: ['day', 'hour'] })
+  @ApiQuery({ name: 'groupBy', required: false })
+  getMeterBreakdown(
+    @Param('orgId', new ParseUUIDPipe()) orgId: string,
+    @Query('meterSlug') meterSlug: string,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('granularity') granularity?: 'day' | 'hour',
+    @Query('groupBy') groupBy?: string,
+  ): Promise<MeterUsageBreakdownResponseDTO> {
+    if (!meterSlug) throw new BadRequestException('meterSlug is required');
+    return this.analytics.getMeterBreakdown(orgId, { meterSlug, from, to, granularity, groupBy });
   }
 
   @Get('fee-schedules')
