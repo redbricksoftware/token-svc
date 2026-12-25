@@ -120,6 +120,7 @@ export class MeterCapService {
       const qb = this.eventsRepo
         .createQueryBuilder('e')
         .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+        .andWhere('e.billable = true')
         .andWhere('e.occurred_at >= :start AND e.occurred_at < :end', { start, end });
       if (cap.dimensionKey && cap.dimensionValue !== null) {
         if (cap.dimensionKey === 'subjectId' || cap.dimensionKey === 'subject_id') {
@@ -135,6 +136,17 @@ export class MeterCapService {
       } else if (meter.aggregation === MeterAggregationENUM.UNIQUE_COUNT) {
         const raw = await qb.select('COUNT(DISTINCT e.subject_id)', 'val').getRawOne<{ val: string }>();
         currentUsed = BigInt(raw?.val ?? '0') * MICRO_UNITS_PER_UNIT;
+      } else if (meter.aggregation === MeterAggregationENUM.MAX) {
+        const raw = await qb.select('COALESCE(MAX(e.quantity_micro), 0)', 'val').getRawOne<{ val: string }>();
+        currentUsed = BigInt(raw?.val ?? '0');
+      } else if (meter.aggregation === MeterAggregationENUM.LAST) {
+        const raw = await qb
+          .select('e.quantity_micro', 'val')
+          .orderBy('e.occurred_at', 'DESC')
+          .addOrderBy('e.id', 'DESC')
+          .limit(1)
+          .getRawOne<{ val?: string }>();
+        currentUsed = BigInt(raw?.val ?? '0');
       } else {
         const raw = await qb.select('COALESCE(SUM(e.quantity_micro), 0)', 'val').getRawOne<{ val: string }>();
         currentUsed = BigInt(raw?.val ?? '0');

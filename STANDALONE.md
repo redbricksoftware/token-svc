@@ -70,11 +70,11 @@ See `.env.example` for the full list including mailer settings.
 
 ## 5. REST API Map
 
-- **Public:** `GET /healthz`, `GET /readyz`, `GET /v1/credit/rate-cards`
+- **Public:** `GET /healthz`, `GET /readyz`
 - **Org-scoped (`Authorization: Bearer tok_live_*`):**
   - Token usage: `POST /v1/usage`, `POST /v1/usage/batch`
   - Meter usage: `POST /v1/meter-events`, `POST /v1/meter-events/batch`
-  - Credits & caps: `GET /v1/organizations/:orgId/credit/balance`, `POST /v1/organizations/:orgId/credit/estimate`, `POST /v1/meters/:meterSlug/check`
+  - Credits & caps: `GET /v1/credit/rate-cards` (org or admin key), `GET /v1/organizations/:orgId/credit/balance`, `POST /v1/organizations/:orgId/credit/estimate`, `POST /v1/meters/:meterSlug/check`
 - **Admin-scoped (`X-Admin-Key: tok_admin_*`):**
   - Usage: `POST /v1/admin/usage`, `POST /v1/admin/usage/batch`, `GET /v1/admin/usage/:orgId/rollups`, `GET /v1/admin/usage/:orgId/breakdown`, `GET /v1/admin/cost/cross-org-summary`
   - Credit peg, rate cards & recon: `GET|POST /v1/admin/credit/peg`, `GET|POST /v1/admin/credit/rate-cards`, `GET|PATCH|DELETE /v1/admin/credit/rate-cards/:id`, `POST .../publish|retire`, `GET .../margin-readout`, `GET /v1/admin/credit/reconciliation`
