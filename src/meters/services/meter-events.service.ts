@@ -1,16 +1,22 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   MeterEventSourceENUM,
   PricingModelENUM,
+  type CreditCapWarningDTO,
   type ListMeterEventsParams,
   type MeterEventResponseDTO,
   type PostMeterEventDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
+import type { Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { CreditPricingService } from '../../credit/services/credit-pricing.service.js';
+import type { EvaluateMeterThresholdsJob } from '../../jobs/job-payloads.js';
+import { JOB_NAMES, QUEUE_NAME } from '../../jobs/queue.constants.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
 import { MeterEvent } from '../entities/meter-event.entity.js';
+import { MeterCapService } from './meter-cap.service.js';
 import { formatMicroToDecimal, parseDecimalToMicro, rateQuantityMicro } from './meter-rating.service.js';
 import { MetersService } from './meters.service.js';
 
@@ -23,11 +29,15 @@ function isMeterEventIdemViolation(err: unknown): boolean {
 
 @Injectable()
 export class MeterEventsService {
+  private readonly logger = new Logger(MeterEventsService.name);
+
   constructor(
     @InjectRepository(MeterEvent) private readonly eventsRepo: Repository<MeterEvent>,
     @InjectRepository(Organization) private readonly orgRepo: Repository<Organization>,
     private readonly meters: MetersService,
     private readonly creditPricing: CreditPricingService,
+    @Optional() private readonly capService?: MeterCapService,
+    @Optional() @InjectQueue(QUEUE_NAME) private readonly jobs?: Queue,
   ) {}
 
   async record(
@@ -68,6 +78,57 @@ export class MeterEventsService {
     }
 
     const billable = opts.billable !== false;
+    const capWarnings: CreditCapWarningDTO[] = [];
+    let hardCapExceeded = false;
+
+    if (billable && this.capService) {
+      const evaluations = await this.capService.evaluateCapsForEvent(
+        orgId,
+        meter.slug,
+        { additionalQuantity: dto.quantity, dimensions: dto.dimensions },
+        occurredAt,
+      );
+      for (const ev of evaluations) {
+        if (ev.hardCapExceeded) {
+          hardCapExceeded = true;
+          if (ev.cap.enforceHardCap && ev.cap.hardCapMicro !== null) {
+            throw new HttpException(
+              {
+                statusCode: HttpStatus.TOO_MANY_REQUESTS,
+                code: 'METER_HARD_CAP_EXCEEDED',
+                message: `Hard cap exceeded for meter '${meter.slug}' (${formatMicroToDecimal(ev.projected)} / ${formatMicroToDecimal(ev.cap.hardCapMicro)})`,
+                meterSlug: meter.slug,
+                window: ev.cap.window,
+                usedDecimal: formatMicroToDecimal(ev.projected),
+                limitDecimal: formatMicroToDecimal(ev.cap.hardCapMicro),
+              },
+              HttpStatus.TOO_MANY_REQUESTS,
+            );
+          }
+        }
+        if (ev.softCapExceeded && ev.cap.softCapMicro !== null) {
+          capWarnings.push({
+            kind: 'METER_SOFT_CAP',
+            window: ev.cap.window,
+            meterSlug: meter.slug,
+            used: formatMicroToDecimal(ev.projected),
+            limit: formatMicroToDecimal(ev.cap.softCapMicro),
+          });
+        }
+        for (const _pct of ev.breachedThresholds) {
+          if (ev.thresholdLimitMicro !== null) {
+            capWarnings.push({
+              kind: 'PERIOD_THRESHOLD',
+              window: ev.cap.window,
+              meterSlug: meter.slug,
+              used: formatMicroToDecimal(ev.projected),
+              limit: formatMicroToDecimal(ev.thresholdLimitMicro),
+            });
+          }
+        }
+      }
+    }
+
     let ratedCostMicroCents: bigint | null = null;
     let ratedCreditsMicro: bigint | null = null;
 
@@ -123,6 +184,18 @@ export class MeterEventsService {
       throw err;
     }
 
+    if (billable && this.jobs) {
+      const job: EvaluateMeterThresholdsJob = {
+        orgId,
+        meterSlug: meter.slug,
+        occurredAt: occurredAt.toISOString(),
+        dimensions: dto.dimensions,
+      };
+      void this.jobs
+        .add(JOB_NAMES.EVALUATE_METER_THRESHOLDS, job, { removeOnComplete: 1000, removeOnFail: 1000 })
+        .catch((err) => this.logger.warn(`evaluate-meter-thresholds enqueue failed: ${String(err)}`));
+    }
+
     return {
       id: saved.id,
       replayed: false,
@@ -131,6 +204,8 @@ export class MeterEventsService {
       quantityDecimal: formatMicroToDecimal(saved.quantityMicro),
       ratedCostMicroCents: saved.ratedCostMicroCents?.toString() ?? null,
       ratedCreditsMicro: saved.ratedCreditsMicro?.toString() ?? null,
+      ...(capWarnings.length > 0 ? { capWarnings } : {}),
+      ...(hardCapExceeded ? { hardCapExceeded: true } : {}),
     };
   }
 

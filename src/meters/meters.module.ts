@@ -1,7 +1,9 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module.js';
 import { CreditModule } from '../credit/credit.module.js';
+import { QUEUE_NAME } from '../jobs/queue.constants.js';
 import { Organization } from '../organizations/entities/organization.entity.js';
 import { AdminMeterEventsController } from './controllers/admin-meter-events.controller.js';
 import { AdminMetersController } from './controllers/admin-meters.controller.js';
@@ -21,6 +23,7 @@ import { OrgFeeSchedulesService } from './services/org-fee-schedules.service.js'
 
 @Module({
   imports: [
+    BullModule.registerQueue({ name: QUEUE_NAME }),
     AuthModule,
     CreditModule,
     TypeOrmModule.forFeature([Meter, MeterEvent, MeterRateCard, OrgFeeSchedule, OrgMeterCap, Organization]),

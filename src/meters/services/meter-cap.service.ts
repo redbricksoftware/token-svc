@@ -28,6 +28,38 @@ function resolveCapWindowBounds(window: MeterCapWindowENUM, at: Date): { start: 
   return { start, end: endOfPeriodUTC('month', start) };
 }
 
+export function resolveCapWindowKey(window: MeterCapWindowENUM, at: Date): string {
+  const { start } = resolveCapWindowBounds(window, at);
+  if (window === MeterCapWindowENUM.DAY) {
+    return start.toISOString().slice(0, 10);
+  }
+  if (window === MeterCapWindowENUM.WEEK) {
+    const target = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
+    const dayNum = target.getUTCDay() || 7;
+    target.setUTCDate(target.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
+    const weekNo = Math.ceil(((target.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+    return `${target.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+  }
+  return start.toISOString().slice(0, 7);
+}
+
+function normalizeThresholdPercents(raw?: number[]): number[] {
+  if (!raw || raw.length === 0) return [];
+  return Array.from(new Set(raw.map((p) => Math.trunc(p)).filter((p) => p >= 1 && p <= 100))).sort((a, b) => a - b);
+}
+
+export interface EvaluatedMeterCap {
+  cap: OrgMeterCap;
+  windowKey: string;
+  currentUsed: bigint;
+  projected: bigint;
+  breachedThresholds: number[];
+  thresholdLimitMicro: bigint | null;
+  softCapExceeded: boolean;
+  hardCapExceeded: boolean;
+}
+
 @Injectable()
 export class MeterCapService {
   constructor(
@@ -58,6 +90,8 @@ export class MeterCapService {
         dimensionValue: dto.dimensionValue ?? null,
         softCapMicro,
         hardCapMicro,
+        thresholdPercents: normalizeThresholdPercents(dto.thresholdPercents),
+        enforceHardCap: Boolean(dto.enforceHardCap),
         isActive: true,
       }),
     );
@@ -72,6 +106,12 @@ export class MeterCapService {
     if (dto.hardCap !== undefined) {
       row.hardCapMicro = dto.hardCap === null || dto.hardCap === '' ? null : parseDecimalToMicro(dto.hardCap, 'hardCap');
     }
+    if (dto.thresholdPercents !== undefined) {
+      row.thresholdPercents = normalizeThresholdPercents(dto.thresholdPercents);
+    }
+    if (dto.enforceHardCap !== undefined) {
+      row.enforceHardCap = dto.enforceHardCap;
+    }
     if (dto.isActive !== undefined) row.isActive = dto.isActive;
     return this.capsRepo.save(row);
   }
@@ -81,39 +121,23 @@ export class MeterCapService {
     if (!res.affected) throw new NotFoundException(`meter cap ${capId} not found`);
   }
 
-  async check(
+  async evaluateCapsForEvent(
     orgId: string,
     meterSlug: string,
     req: MeterCapCheckRequestDTO = {},
     at: Date = new Date(),
-  ): Promise<MeterCapCheckResponseDTO> {
+  ): Promise<EvaluatedMeterCap[]> {
     const caps = await this.capsRepo.find({ where: { orgId, meterSlug, isActive: true } });
     const matching = caps.filter((cap) => {
       if (!cap.dimensionKey) return true;
       const val = req.dimensions?.[cap.dimensionKey];
       return val !== undefined && String(val) === cap.dimensionValue;
     });
-    if (matching.length === 0) {
-      return {
-        canProceed: true,
-        softCapExceeded: false,
-        hardCapExceeded: false,
-        usedMicro: '0',
-        softCapMicro: null,
-        hardCapMicro: null,
-        window: null,
-      };
-    }
+    if (matching.length === 0) return [];
 
     const meter = await this.meters.getMeterBySlug(meterSlug);
     const additionalMicro = req.additionalQuantity ? parseDecimalToMicro(req.additionalQuantity, 'additionalQuantity') : 0n;
-
-    let softCapExceeded = false;
-    let hardCapExceeded = false;
-    let worstUsed = 0n;
-    let worstSoft: bigint | null = null;
-    let worstHard: bigint | null = null;
-    let boundWindow: MeterCapWindowENUM | null = null;
+    const evaluations: EvaluatedMeterCap[] = [];
 
     for (const cap of matching) {
       const { start, end } = resolveCapWindowBounds(cap.window, at);
@@ -153,19 +177,75 @@ export class MeterCapService {
       }
 
       const projected = currentUsed + additionalMicro;
-      if (projected > worstUsed) worstUsed = projected;
-      if (cap.softCapMicro !== null && projected >= cap.softCapMicro) {
+      const thresholdLimitMicro = cap.hardCapMicro ?? cap.softCapMicro;
+      const breachedThresholds: number[] = [];
+      if (thresholdLimitMicro !== null && thresholdLimitMicro > 0n) {
+        for (const pct of cap.thresholdPercents ?? []) {
+          if (projected * 100n >= BigInt(pct) * thresholdLimitMicro) {
+            breachedThresholds.push(pct);
+          }
+        }
+      }
+
+      evaluations.push({
+        cap,
+        windowKey: resolveCapWindowKey(cap.window, at),
+        currentUsed,
+        projected,
+        breachedThresholds,
+        thresholdLimitMicro,
+        softCapExceeded: cap.softCapMicro !== null && projected >= cap.softCapMicro,
+        hardCapExceeded: cap.hardCapMicro !== null && projected >= cap.hardCapMicro,
+      });
+    }
+
+    return evaluations;
+  }
+
+  async check(
+    orgId: string,
+    meterSlug: string,
+    req: MeterCapCheckRequestDTO = {},
+    at: Date = new Date(),
+  ): Promise<MeterCapCheckResponseDTO> {
+    const evaluations = await this.evaluateCapsForEvent(orgId, meterSlug, req, at);
+    if (evaluations.length === 0) {
+      return {
+        canProceed: true,
+        softCapExceeded: false,
+        hardCapExceeded: false,
+        usedMicro: '0',
+        softCapMicro: null,
+        hardCapMicro: null,
+        window: null,
+      };
+    }
+
+    let softCapExceeded = false;
+    let hardCapExceeded = false;
+    let worstUsed = 0n;
+    let worstSoft: bigint | null = null;
+    let worstHard: bigint | null = null;
+    let boundWindow: MeterCapWindowENUM | null = null;
+
+    for (const ev of evaluations) {
+      if (ev.projected > worstUsed) worstUsed = ev.projected;
+      if (ev.softCapExceeded) {
         softCapExceeded = true;
-        if (worstSoft === null || cap.softCapMicro < worstSoft) worstSoft = cap.softCapMicro;
-        if (boundWindow === null) boundWindow = cap.window;
+        if (worstSoft === null || (ev.cap.softCapMicro !== null && ev.cap.softCapMicro < worstSoft)) {
+          worstSoft = ev.cap.softCapMicro;
+        }
+        if (boundWindow === null) boundWindow = ev.cap.window;
       }
-      if (cap.hardCapMicro !== null && projected >= cap.hardCapMicro) {
+      if (ev.hardCapExceeded) {
         hardCapExceeded = true;
-        if (worstHard === null || cap.hardCapMicro < worstHard) worstHard = cap.hardCapMicro;
-        boundWindow = cap.window;
+        if (worstHard === null || (ev.cap.hardCapMicro !== null && ev.cap.hardCapMicro < worstHard)) {
+          worstHard = ev.cap.hardCapMicro;
+        }
+        boundWindow = ev.cap.window;
       }
-      if (worstSoft === null && cap.softCapMicro !== null) worstSoft = cap.softCapMicro;
-      if (worstHard === null && cap.hardCapMicro !== null) worstHard = cap.hardCapMicro;
+      if (worstSoft === null && ev.cap.softCapMicro !== null) worstSoft = ev.cap.softCapMicro;
+      if (worstHard === null && ev.cap.hardCapMicro !== null) worstHard = ev.cap.hardCapMicro;
     }
 
     return {

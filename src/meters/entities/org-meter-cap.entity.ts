@@ -34,6 +34,12 @@ export class OrgMeterCap {
   @Column({ name: 'hard_cap_micro', type: 'bigint', nullable: true, transformer: bigintTransformer })
   hardCapMicro!: bigint | null;
 
+  @Column({ name: 'threshold_percents', type: 'int', array: true, default: () => "'{}'" })
+  thresholdPercents!: number[];
+
+  @Column({ name: 'enforce_hard_cap', type: 'boolean', default: false })
+  enforceHardCap!: boolean;
+
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive!: boolean;
 

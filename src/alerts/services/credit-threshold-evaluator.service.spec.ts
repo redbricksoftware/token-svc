@@ -119,4 +119,42 @@ describe('CreditThresholdEvaluatorService', () => {
     expect(jobs.add.mock.calls[0]?.[1]).toMatchObject({ type: 'CREDIT_VELOCITY_WARNING' });
     expect(jobs.add.mock.calls[1]?.[1]).toMatchObject({ type: 'CREDIT_VELOCITY_WARNING' });
   });
+
+  it('fires DAILY_CUTOFF and WEEKLY_CUTOFF alerts even when allotment is 0', async () => {
+    const { svc, policy, gate, jobs } = setup();
+    policy.getForOrg.mockResolvedValueOnce({
+      orgId: 'o1',
+      billingMode: BillingModeENUM.POSTPAID,
+      billingPeriod: CreditBillingPeriodENUM.MONTHLY,
+      allotmentCredits: 0n,
+      overageCapCredits: null,
+      rolloverPercent: 0,
+      thresholdPercents: [],
+      negotiatedOverageRateMicroCents: null,
+      dailyCutoffCredits: 200n,
+      weeklyCutoffCredits: null,
+      dailyWarningCredits: null,
+      weeklyWarningCredits: null,
+    });
+    gate.creditVerdict.mockResolvedValueOnce({
+      configured: true,
+      canProceed: false,
+      blockedBy: 'CREDITS',
+      boundWindow: 'DAY',
+      softCapExceeded: false,
+      warnings: [],
+      billingMode: BillingModeENUM.POSTPAID,
+      allotmentCredits: 0n,
+      grantedCredits: 0n,
+      spentCredits: 250n,
+      remainingCredits: -250n,
+      overageCapCredits: null,
+      effectiveLimitCredits: 0n,
+      periodLimitReached: false,
+    });
+
+    await svc.evaluate({ orgId: 'o1' });
+    expect(jobs.add).toHaveBeenCalledTimes(1);
+    expect(jobs.add.mock.calls[0]?.[1]).toMatchObject({ type: 'CREDIT_VELOCITY_CUTOFF' });
+  });
 });

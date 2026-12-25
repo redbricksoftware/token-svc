@@ -122,6 +122,7 @@ export class AdminOrganizationsController {
       orgId: org.id,
       alertWebhookUrl: org.alertWebhookUrl,
       alertWebhookConfigured: Boolean(org.alertWebhookSecret),
+      alertEventFilter: org.alertEventFilter ?? null,
       billingWebhookUrl: org.billingWebhookUrl,
       billingWebhookConfigured: Boolean(org.billingWebhookSecret),
       emailRecipients: org.emailRecipients,

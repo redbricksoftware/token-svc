@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsEmail, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength, ValidationOptions } from 'class-validator';
+import { WebhookEventTypeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { ArrayMaxSize, IsArray, IsEmail, IsEnum, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength, ValidationOptions } from 'class-validator';
 import { isWebhookUrlPolicyRelaxed } from '../../shared/webhook-url-policy.js';
 
 // PRODUCTION: webhook targets must be public HTTPS URLs with a real TLD. The
@@ -20,6 +21,7 @@ const SECRET_MAX = 256;
 export class UpdateWebhooksDto {
   @ApiProperty({ required: false }) @IsOptional() @WebhookUrl() alertWebhookUrl?: string | null;
   @ApiProperty({ required: false }) @IsOptional() @IsString() @MinLength(SECRET_MIN) @MaxLength(SECRET_MAX) alertWebhookSecret?: string | null;
+  @ApiProperty({ required: false, type: [String], enum: WebhookEventTypeENUM }) @IsOptional() @IsArray() @ArrayMaxSize(32) @IsEnum(WebhookEventTypeENUM, { each: true }) alertEventFilter?: WebhookEventTypeENUM[] | null;
   @ApiProperty({ required: false }) @IsOptional() @WebhookUrl() billingWebhookUrl?: string | null;
   @ApiProperty({ required: false }) @IsOptional() @IsString() @MinLength(SECRET_MIN) @MaxLength(SECRET_MAX) billingWebhookSecret?: string | null;
   @ApiProperty({ required: false, type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(20) @IsEmail({}, { each: true }) @MaxLength(254, { each: true }) emailRecipients?: string[];

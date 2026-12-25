@@ -6,4 +6,6 @@ export const JOB_NAMES = {
   DELIVER_BILLING: 'deliver-billing',
   EVALUATE_CREDIT_THRESHOLDS: 'evaluate-credit-thresholds',
   DELIVER_CREDIT_ALERT: 'deliver-credit-alert',
+  EVALUATE_METER_THRESHOLDS: 'evaluate-meter-thresholds',
+  DELIVER_METER_ALERT: 'deliver-meter-alert',
 } as const;

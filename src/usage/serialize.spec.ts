@@ -35,6 +35,7 @@ function makeOrganization(overrides: Partial<Organization> = {}): Organization {
     emailRecipients: [],
     alertWebhookUrl: null,
     alertWebhookSecret: null,
+    alertEventFilter: null,
     billingWebhookUrl: null,
     billingWebhookSecret: null,
     billingExportDayOfMonth: 1,

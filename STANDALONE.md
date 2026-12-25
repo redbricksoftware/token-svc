@@ -56,6 +56,7 @@ See `.env.example` for the full list including mailer settings.
 | `1700000000002-credit-rate-cards` | `credit_rate_cards` + `usage_events.credit_rate_card_id` |
 | `1700000000003-meters-fees-and-rating` | `meters`, `meter_events`, `meter_rate_cards`, `org_fee_schedules` |
 | `1700000000004-meter-caps-and-billing-targets` | `org_meter_caps`, `billing_targets`, `billing_submissions` |
+| `1700000000005-cap-alerts-and-webhook-deliveries` | `organizations.alert_event_filter`, `org_meter_caps.threshold_percents` & `enforce_hard_cap`, `meter_alert_state`, `webhook_deliveries` |
 
 ---
 
@@ -82,6 +83,13 @@ See `.env.example` for the full list including mailer settings.
   - Meters & rating: `GET|POST /v1/admin/meters`, `PATCH /v1/admin/meters/:id`, `GET|POST /v1/admin/meters/:meterId/rate-cards`, `POST /v1/admin/meters/rate-cards/:id/publish|retire|simulate`
   - Org meter events, fees & caps: `POST /v1/admin/meter-events`, `POST /v1/admin/meter-events/batch`, `GET /v1/admin/organizations/:orgId/meter-events`, `POST .../meter-events/:eventId/void`, `GET .../rating-summary`, `GET|POST|PATCH|DELETE .../fee-schedules`, `GET|POST|PATCH|DELETE .../meter-caps`, `POST .../meters/:meterSlug/check`
   - Billing targets & submissions: `GET|POST /v1/admin/billing-targets`, `GET|PATCH|DELETE /v1/admin/billing-targets/:id`, `POST .../preview|submit`, `GET /v1/admin/billing-submissions` (cursor-paginated), `GET /v1/admin/billing-submissions/:id/csv`, `POST /v1/admin/billing-submissions/:id/replay`
+  - Webhook observability & test ping: `GET|PUT /v1/admin/organizations/:orgId/webhooks` (supports `alertEventFilter`), `GET /v1/admin/organizations/:orgId/webhooks/deliveries` (cursor-paginated), `POST .../deliveries/:deliveryId/replay`, `POST .../webhooks/test`
+
+### Standardized Alert Webhooks
+
+Credit and meter cap alerts emit a versioned envelope with `eventType` (`WebhookEventTypeENUM`: `credit.threshold_reached`, `credit.soft_cap_reached`, `credit.hard_cap_reached`, `credit.velocity_cutoff_reached`, `credit.overage_started`, `credit.overage_cap_reached`, `credit.overage_closed`, `meter.threshold_reached`, `meter.soft_cap_reached`, `meter.hard_cap_reached`, `webhook.test`) and `occurredAt`, signed with HMAC-SHA256 V2 headers verifiable via `verifyTokenSvcWebhook` + `parseTokenSvcWebhookEvent`. Every attempt is recorded in `webhook_deliveries`, filtered by `alertEventFilter`, and replayable via API or UI.
+
+Meter caps support optional `thresholdPercents` (e.g. `[75, 90]`), async threshold/soft/hard-cap webhooks + emails, inline `capWarnings` on `POST /v1/meter-events`, and opt-in `enforceHardCap: true` (rejects with HTTP `429 METER_HARD_CAP_EXCEEDED`).
 
 ---
 

@@ -5,7 +5,9 @@ import { parsePositiveIntEnv } from './shared/env-int.helper.js';
 import { AlertDeliveryLog } from './alerts/entities/alert-delivery-log.entity.js';
 import { AlertState } from './alerts/entities/alert-state.entity.js';
 import { CreditAlertState } from './alerts/entities/credit-alert-state.entity.js';
+import { MeterAlertState } from './alerts/entities/meter-alert-state.entity.js';
 import { OrgAlertConfig } from './alerts/entities/org-alert-config.entity.js';
+import { WebhookDelivery } from './alerts/entities/webhook-delivery.entity.js';
 import { ApiKey } from './auth/entities/api-key.entity.js';
 import { BillingExportRun } from './billing-export/entities/billing-export-run.entity.js';
 import { CreditOverage } from './credit-policy/entities/credit-overage.entity.js';
@@ -42,6 +44,8 @@ export const ENTITIES = [
   ApiKey,
   BillingExportRun,
   CreditAlertState,
+  MeterAlertState,
+  WebhookDelivery,
   CreditOverage,
   CreditPricing,
   CreditRateCard,

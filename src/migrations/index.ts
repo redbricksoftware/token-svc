@@ -3,6 +3,7 @@ import { SeedCatalog1700000000001 } from './1700000000001-seed-catalog.js';
 import { CreditRateCards1700000000002 } from './1700000000002-credit-rate-cards.js';
 import { MetersFeesAndRating1700000000003 } from './1700000000003-meters-fees-and-rating.js';
 import { MeterCapsAndBillingTargets1700000000004 } from './1700000000004-meter-caps-and-billing-targets.js';
+import { CapAlertsAndWebhookDeliveries1700000000005 } from './1700000000005-cap-alerts-and-webhook-deliveries.js';
 
 export const MIGRATIONS = [
   InitialSchema1700000000000,
@@ -10,4 +11,5 @@ export const MIGRATIONS = [
   CreditRateCards1700000000002,
   MetersFeesAndRating1700000000003,
   MeterCapsAndBillingTargets1700000000004,
+  CapAlertsAndWebhookDeliveries1700000000005,
 ];

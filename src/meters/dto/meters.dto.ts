@@ -33,13 +33,16 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsNumberString,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import type { Meter } from '../entities/meter.entity.js';
@@ -153,11 +156,15 @@ export class CreateOrgMeterCapDto implements CreateOrgMeterCapDTO {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(200) dimensionValue?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() softCap?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() hardCap?: string | null;
+  @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayMaxSize(10) @IsInt({ each: true }) @Min(1, { each: true }) @Max(100, { each: true }) thresholdPercents?: number[];
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() enforceHardCap?: boolean;
 }
 
 export class UpdateOrgMeterCapDto implements UpdateOrgMeterCapDTO {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() softCap?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() hardCap?: string | null;
+  @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayMaxSize(10) @IsInt({ each: true }) @Min(1, { each: true }) @Max(100, { each: true }) thresholdPercents?: number[];
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() enforceHardCap?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
@@ -253,6 +260,8 @@ export function toOrgMeterCapDTO(c: OrgMeterCap): OrgMeterCapDTO {
     dimensionValue: c.dimensionValue,
     softCapMicro: c.softCapMicro === null ? null : c.softCapMicro.toString(),
     hardCapMicro: c.hardCapMicro === null ? null : c.hardCapMicro.toString(),
+    thresholdPercents: c.thresholdPercents ?? [],
+    enforceHardCap: c.enforceHardCap ?? false,
     isActive: c.isActive,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),

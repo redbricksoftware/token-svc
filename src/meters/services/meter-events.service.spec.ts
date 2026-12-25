@@ -1,13 +1,16 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 import {
   MeterAggregationENUM,
+  MeterCapWindowENUM,
   MeterEventSourceENUM,
   PricingModelENUM,
 } from '@redbricksoftware/token-svc-sdk/types';
+import type { Queue } from 'bullmq';
 import type { Repository } from 'typeorm';
 import type { CreditPricingService } from '../../credit/services/credit-pricing.service.js';
 import type { Organization } from '../../organizations/entities/organization.entity.js';
 import type { MeterEvent } from '../entities/meter-event.entity.js';
+import type { MeterCapService } from './meter-cap.service.js';
 import { MeterEventsService } from './meter-events.service.js';
 import type { MetersService } from './meters.service.js';
 
@@ -134,5 +137,73 @@ describe('MeterEventsService', () => {
     const page = await svc.listForOrg('o1', { limit: 1 });
     expect(page.items).toHaveLength(1);
     expect(page.nextCursor).toBe('2026-06-02T00:00:00.000Z|e1');
+  });
+
+  it('returns inline capWarnings, enqueues EVALUATE_METER_THRESHOLDS, and rejects enforced hard caps with 429', async () => {
+    const { eventsRepo, orgRepo, meters } = setup();
+    const capService = {
+      evaluateCapsForEvent: jest.fn().mockResolvedValueOnce([
+        {
+          cap: {
+            id: 'cap-1',
+            window: MeterCapWindowENUM.MONTH,
+            softCapMicro: 8_000_000n,
+            hardCapMicro: 10_000_000n,
+            enforceHardCap: false,
+            thresholdPercents: [75],
+          },
+          windowKey: '2026-06',
+          currentUsed: 7_500_000n,
+          projected: 8_500_000n,
+          breachedThresholds: [75],
+          thresholdLimitMicro: 10_000_000n,
+          softCapExceeded: true,
+          hardCapExceeded: false,
+        },
+      ]),
+    };
+    const jobs = { add: jest.fn().mockResolvedValue(undefined) };
+    const svc = new MeterEventsService(
+      eventsRepo as unknown as Repository<MeterEvent>,
+      orgRepo as unknown as Repository<Organization>,
+      meters as unknown as MetersService,
+      { resolveAtOrNull: jest.fn().mockResolvedValue(null) } as unknown as CreditPricingService,
+      capService as unknown as MeterCapService,
+      jobs as unknown as Queue,
+    );
+
+    const res = await svc.record('o1', {
+      meterSlug: 'hours',
+      occurredAt: '2026-06-01T00:00:00Z',
+      quantity: '1',
+    });
+    expect(res.capWarnings).toHaveLength(2);
+    expect(res.hardCapExceeded).toBeUndefined();
+    expect(jobs.add).toHaveBeenCalledWith('evaluate-meter-thresholds', expect.objectContaining({ orgId: 'o1', meterSlug: 'hours' }), expect.any(Object));
+
+    capService.evaluateCapsForEvent.mockResolvedValueOnce([
+      {
+        cap: {
+          id: 'cap-1',
+          window: MeterCapWindowENUM.MONTH,
+          softCapMicro: 8_000_000n,
+          hardCapMicro: 10_000_000n,
+          enforceHardCap: true,
+          thresholdPercents: [75],
+        },
+        windowKey: '2026-06',
+        currentUsed: 9_000_000n,
+        projected: 11_000_000n,
+        breachedThresholds: [75],
+        thresholdLimitMicro: 10_000_000n,
+        softCapExceeded: true,
+        hardCapExceeded: true,
+      },
+    ]);
+    const caught = await svc
+      .record('o1', { meterSlug: 'hours', occurredAt: '2026-06-01T00:00:00Z', quantity: '2' })
+      .catch((e: unknown) => e);
+    expect(caught).toBeInstanceOf(HttpException);
+    expect((caught as HttpException).getStatus()).toBe(429);
   });
 });

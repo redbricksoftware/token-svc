@@ -67,6 +67,7 @@ function classifyThresholdKind(kind: string): { type: CreditAlertNotificationTyp
   if (kind === 'OVERAGE_CAP') return { type: 'CREDIT_OVERAGE_CAP' };
   if (kind === OVERAGE_CLOSED) return { type: 'CREDIT_OVERAGE_CLOSED' };
   if (kind.startsWith('DAILY_WARN_') || kind.startsWith('WEEKLY_WARN_')) return { type: 'CREDIT_VELOCITY_WARNING' };
+  if (kind.startsWith('DAILY_CUTOFF_') || kind.startsWith('WEEKLY_CUTOFF_')) return { type: 'CREDIT_VELOCITY_CUTOFF' };
   if (kind.startsWith('PCT_')) return { type: 'CREDIT_THRESHOLD', percent: Number(kind.slice(4)) };
   throw new Error(`unrecognized credit_alert_state.threshold_kind: ${kind}`);
 }
@@ -112,7 +113,8 @@ export class CreditThresholdEvaluatorService {
     const verdict = await this.gate.creditVerdict(job.orgId, now);
     const allotment = verdict.allotmentCredits; // of this period: a decrease only counts from the next one
     const hasVelocityWarnings = policy.dailyWarningCredits !== null || policy.weeklyWarningCredits !== null;
-    if (allotment <= 0n && !hasVelocityWarnings) return; // nothing to threshold against
+    const hasVelocityCutoffs = policy.dailyCutoffCredits !== null || policy.weeklyCutoffCredits !== null;
+    if (allotment <= 0n && !hasVelocityWarnings && !hasVelocityCutoffs) return; // nothing to threshold against
 
     const fires: Fire[] = [];
     let denom = allotment;
@@ -151,6 +153,15 @@ export class CreditThresholdEvaluatorService {
         } else if (w.kind === 'WEEKLY_WARNING') {
           fires.push({ kind: `WEEKLY_WARN_${dayKey}`, type: 'CREDIT_VELOCITY_WARNING' });
         }
+      }
+    }
+
+    if (hasVelocityCutoffs && !verdict.canProceed && verdict.blockedBy === 'CREDITS') {
+      const dayKey = now.toISOString().slice(0, 10);
+      if (verdict.boundWindow === 'DAY') {
+        fires.push({ kind: `DAILY_CUTOFF_${dayKey}`, type: 'CREDIT_VELOCITY_CUTOFF' });
+      } else if (verdict.boundWindow === 'WEEK') {
+        fires.push({ kind: `WEEKLY_CUTOFF_${dayKey}`, type: 'CREDIT_VELOCITY_CUTOFF' });
       }
     }
 

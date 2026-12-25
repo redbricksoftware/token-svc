@@ -1,11 +1,13 @@
-import type {
-  UpdateOrgWebhooksDTO as SdkUpdateOrgWebhooksDTO,
-  OrgWebhooksDTO as SdkOrgWebhooksDTO,
+import {
+  WebhookEventTypeENUM,
+  type UpdateOrgWebhooksDTO as SdkUpdateOrgWebhooksDTO,
+  type OrgWebhooksDTO as SdkOrgWebhooksDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsEmail,
+  IsEnum,
   IsInt,
   IsOptional,
   IsString,
@@ -33,6 +35,12 @@ export class UpdateOrgWebhooksDTO implements SdkUpdateOrgWebhooksDTO {
   @MinLength(32)
   @MaxLength(256)
   alertWebhookSecret?: string | null;
+
+  @ApiPropertyOptional({ description: 'Optional allowlist of alert webhook event types. Null/empty delivers all.', type: [String], enum: WebhookEventTypeENUM, nullable: true })
+  @IsOptional()
+  @IsArray()
+  @IsEnum(WebhookEventTypeENUM, { each: true })
+  alertEventFilter?: WebhookEventTypeENUM[] | null;
 
   @ApiPropertyOptional({ description: 'Billing-export webhook URL (HTTPS, public host only). Null removes it.', example: 'https://hooks.example.com/billing', type: String, nullable: true })
   @IsPublicUrl({ protocols: ['https'] })
@@ -69,6 +77,9 @@ export class OrgWebhooksDTO implements SdkOrgWebhooksDTO {
 
   @ApiProperty({ description: 'True when an alert-webhook secret has been set (the secret itself is never returned).', type: Boolean })
   alertWebhookConfigured!: boolean;
+
+  @ApiPropertyOptional({ description: 'Optional allowlist of alert webhook event types.', type: [String], enum: WebhookEventTypeENUM, nullable: true })
+  alertEventFilter?: WebhookEventTypeENUM[] | null;
 
   @ApiPropertyOptional({ description: 'Billing-export webhook URL.', type: String, nullable: true })
   billingWebhookUrl!: string | null;

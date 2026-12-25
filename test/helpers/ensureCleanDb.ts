@@ -38,6 +38,8 @@ export async function ensureCleanDb(): Promise<void> {
         credit_rate_cards,
         billing_submissions,
         billing_targets,
+        meter_alert_state,
+        webhook_deliveries,
         org_meter_caps,
         org_fee_schedules,
         meter_rate_cards,
