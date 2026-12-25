@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
   BillingModeENUM,
   ChargeCadenceENUM,
@@ -7,6 +7,7 @@ import {
   CreditBillingPeriodENUM,
   MeterCapWindowENUM,
 } from '@redbricksoftware/token-svc-sdk/types';
+import { FeatureValueTypeENUM } from '../entities/feature-definition.entity.js';
 import { PlansService } from './plans.service.js';
 
 describe('PlansService', () => {
@@ -214,5 +215,48 @@ describe('PlansService', () => {
       utilizationPercent: 50,
     });
     expect(snap.credits.remainingCredits).toBe('4000');
+  });
+
+  it('validates plan entitlements against configured feature definitions including multi_select string[]', async () => {
+    const featuresRepo = {
+      find: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([
+        { key: 'supportTier', valueType: FeatureValueTypeENUM.SINGLE_SELECT, options: ['email', 'priority'] },
+        { key: 'regions', valueType: FeatureValueTypeENUM.MULTI_SELECT, options: ['us-east', 'eu-west'] },
+      ]),
+    };
+    const svcWithFeatures = new PlansService(
+      plansRepo as never,
+      assignmentsRepo as never,
+      orgRepo as never,
+      feesRepo as never,
+      capsRepo as never,
+      meters as never,
+      capService as never,
+      creditPolicy as never,
+      creditGate as never,
+      periodClose as never,
+      ds as never,
+      featuresRepo as never,
+    );
+
+    plansRepo.findOneBy.mockResolvedValue(null);
+
+    await expect(
+      svcWithFeatures.createPlan({
+        slug: 'bad-enum',
+        name: 'Bad Enum',
+        entitlements: { supportTier: 'telepathy' },
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    const created = await svcWithFeatures.createPlan({
+      slug: 'good-enum',
+      name: 'Good Enum',
+      entitlements: { supportTier: 'priority', regions: ['us-east', 'eu-west'] } as never,
+    });
+    expect(created.entitlements).toEqual({
+      supportTier: 'priority',
+      regions: ['us-east', 'eu-west'],
+    });
   });
 });

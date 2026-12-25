@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type {
   AssignOrgPlanDTO,
@@ -8,7 +8,7 @@ import type {
   OrgMeterCapEntitlementDTO,
   UpdatePlanDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, In, IsNull, Repository } from 'typeorm';
 import { CreditGateService } from '../../credit-policy/services/credit-gate.service.js';
 import {
   BILLING_TERMS_FIELDS,
@@ -24,15 +24,27 @@ import { MeterCapService } from '../../meters/services/meter-cap.service.js';
 import { formatMicroToDecimal, parseDecimalToMicro } from '../../meters/services/meter-rating.service.js';
 import { MetersService } from '../../meters/services/meters.service.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
+import { FeatureDefinition, type FeatureEntitlementValue } from '../entities/feature-definition.entity.js';
 import { OrgPlanAssignment } from '../entities/org-plan-assignment.entity.js';
 import { Plan } from '../entities/plan.entity.js';
+import { validateFeatureValue } from './feature-definitions.service.js';
 
-function validateEntitlementsMap(raw: Record<string, unknown> | undefined, field: string): Record<string, EntitlementValue> {
+function validateEntitlementsMap(
+  raw: Record<string, unknown> | undefined,
+  field: string,
+): Record<string, FeatureEntitlementValue> {
   if (!raw) return {};
-  const out: Record<string, EntitlementValue> = {};
+  const out: Record<string, FeatureEntitlementValue> = {};
   for (const [k, v] of Object.entries(raw)) {
+    if (Array.isArray(v)) {
+      if (!v.every((item) => typeof item === 'string')) {
+        throw new BadRequestException(`${field}.${k} must be a boolean, finite number, string, or array of strings`);
+      }
+      out[k] = Array.from(new Set(v));
+      continue;
+    }
     if (typeof v !== 'boolean' && typeof v !== 'string' && (typeof v !== 'number' || !Number.isFinite(v))) {
-      throw new BadRequestException(`${field}.${k} must be a boolean, finite number, or string`);
+      throw new BadRequestException(`${field}.${k} must be a boolean, finite number, string, or array of strings`);
     }
     out[k] = v;
   }
@@ -53,7 +65,24 @@ export class PlansService {
     private readonly creditGate: CreditGateService,
     private readonly periodClose: PeriodCloseService,
     private readonly ds: DataSource,
+    @Optional() @InjectRepository(FeatureDefinition) private readonly featuresRepo?: Repository<FeatureDefinition>,
   ) {}
+
+  private async validateAgainstFeatureCatalog(
+    entitlements: Record<string, FeatureEntitlementValue>,
+    field: string,
+  ): Promise<void> {
+    if (!this.featuresRepo) return;
+    const keys = Object.keys(entitlements);
+    if (keys.length === 0) return;
+    const defs = await this.featuresRepo.find({ where: { key: In(keys) } });
+    const defsByKey = new Map(defs.map((d) => [d.key, d]));
+    for (const [key, value] of Object.entries(entitlements)) {
+      const def = defsByKey.get(key);
+      if (!def) continue;
+      entitlements[key] = validateFeatureValue(def, value, `${field}.${key}`);
+    }
+  }
 
   listPlans(): Promise<Plan[]> {
     return this.plansRepo.find({ order: { slug: 'ASC' } });
@@ -75,6 +104,7 @@ export class PlansService {
     const existing = await this.plansRepo.findOneBy({ slug: dto.slug });
     if (existing) throw new ConflictException(`plan '${dto.slug}' already exists`);
     const entitlements = validateEntitlementsMap(dto.entitlements, 'entitlements');
+    await this.validateAgainstFeatureCatalog(entitlements, 'entitlements');
     const entity = this.plansRepo.create({
       slug: dto.slug,
       name: dto.name,
@@ -83,7 +113,7 @@ export class PlansService {
       creditPolicyDefaults: dto.creditPolicyDefaults ?? null,
       feeDefaults: dto.feeDefaults ?? [],
       meterCapDefaults: dto.meterCapDefaults ?? [],
-      entitlements,
+      entitlements: entitlements as Record<string, EntitlementValue>,
     });
     return this.plansRepo.save(entity);
   }
@@ -97,7 +127,9 @@ export class PlansService {
     if (dto.feeDefaults !== undefined) plan.feeDefaults = dto.feeDefaults;
     if (dto.meterCapDefaults !== undefined) plan.meterCapDefaults = dto.meterCapDefaults;
     if (dto.entitlements !== undefined) {
-      plan.entitlements = validateEntitlementsMap(dto.entitlements, 'entitlements');
+      const entitlements = validateEntitlementsMap(dto.entitlements, 'entitlements');
+      await this.validateAgainstFeatureCatalog(entitlements, 'entitlements');
+      plan.entitlements = entitlements as Record<string, EntitlementValue>;
     }
     return this.plansRepo.save(plan);
   }
@@ -144,6 +176,7 @@ export class PlansService {
     }
 
     const entitlementOverrides = validateEntitlementsMap(dto.entitlementOverrides, 'entitlementOverrides');
+    await this.validateAgainstFeatureCatalog(entitlementOverrides, 'entitlementOverrides');
     const applyDefaults = dto.applyDefaults !== false;
 
     if (applyDefaults && plan.meterCapDefaults?.length) {
@@ -160,7 +193,7 @@ export class PlansService {
         planId: plan.id,
         effectiveFrom,
         effectiveTo: null,
-        entitlementOverrides,
+        entitlementOverrides: entitlementOverrides as Record<string, EntitlementValue>,
         isActive: true,
       });
       return repo.save(created);

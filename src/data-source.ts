@@ -20,6 +20,7 @@ import { OrgFeeSchedule } from './meters/entities/org-fee-schedule.entity.js';
 import { OrgMeterCap } from './meters/entities/org-meter-cap.entity.js';
 import { Plan } from './plans/entities/plan.entity.js';
 import { OrgPlanAssignment } from './plans/entities/org-plan-assignment.entity.js';
+import { FeatureDefinition } from './plans/entities/feature-definition.entity.js';
 import { BillingTarget } from './billing-targets/entities/billing-target.entity.js';
 import { BillingSubmission } from './billing-targets/entities/billing-submission.entity.js';
 import { CreditGrantDraw } from './credit/entities/credit-grant-draw.entity.js';
@@ -59,6 +60,7 @@ export const ENTITIES = [
   OrgMeterCap,
   Plan,
   OrgPlanAssignment,
+  FeatureDefinition,
   BillingTarget,
   BillingSubmission,
   CreditGrant,

@@ -6,6 +6,7 @@ import { MeterCapsAndBillingTargets1700000000004 } from './1700000000004-meter-c
 import { CapAlertsAndWebhookDeliveries1700000000005 } from './1700000000005-cap-alerts-and-webhook-deliveries.js';
 import { AiSettings1700000000006 } from './1700000000006-ai-settings.js';
 import { PlansEntitlementsAndRateCardTerms1700000000007 } from './1700000000007-plans-entitlements-and-rate-card-terms.js';
+import { FeatureDefinitions1700000000008 } from './1700000000008-feature-definitions.js';
 
 export const MIGRATIONS = [
   InitialSchema1700000000000,
@@ -16,4 +17,5 @@ export const MIGRATIONS = [
   CapAlertsAndWebhookDeliveries1700000000005,
   AiSettings1700000000006,
   PlansEntitlementsAndRateCardTerms1700000000007,
+  FeatureDefinitions1700000000008,
 ];
