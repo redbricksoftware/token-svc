@@ -23,6 +23,7 @@ describe('MeterAggregationService', () => {
       andWhere: jest.fn().mockReturnThis(),
       orderBy: jest.fn().mockReturnThis(),
       addOrderBy: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue(null),
       getMany: jest.fn().mockResolvedValue([
         { occurredAt: from, quantityMicro: 10_000_000n },
         { occurredAt: mid, quantityMicro: 20_000_000n },
@@ -43,6 +44,63 @@ describe('MeterAggregationService', () => {
       to,
     );
     expect(qty).toBe(15_000_000n);
+  });
+
+  it('carries in prior TIME_WEIGHTED baseline across a mid-window change', async () => {
+    const from = new Date('2026-06-01T00:00:00.000Z');
+    const mid = new Date('2026-06-16T00:00:00.000Z'); // 15 days out of 30
+    const to = new Date('2026-07-01T00:00:00.000Z');
+    const qb = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue({ occurredAt: new Date('2026-05-20T00:00:00.000Z'), quantityMicro: 10_000_000n }),
+      getMany: jest.fn().mockResolvedValue([{ occurredAt: mid, quantityMicro: 20_000_000n }]),
+    };
+    const svc = new MeterAggregationService(
+      { createQueryBuilder: () => qb } as unknown as Repository<MeterEvent>,
+      {} as Repository<Organization>,
+      {} as MetersService,
+      {} as OrgFeeSchedulesService,
+      {} as CreditPricingService,
+      {} as DataSource,
+    );
+    const qty = await svc.aggregateMeter(
+      'org-1',
+      { id: 'm1', aggregation: MeterAggregationENUM.TIME_WEIGHTED } as Meter,
+      from,
+      to,
+    );
+    expect(qty).toBe(15_000_000n);
+  });
+
+  it('holds prior TIME_WEIGHTED baseline across full window when no in-window events occur', async () => {
+    const from = new Date('2026-06-01T00:00:00.000Z');
+    const to = new Date('2026-07-01T00:00:00.000Z');
+    const qb = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue({ occurredAt: new Date('2026-05-01T00:00:00.000Z'), quantityMicro: 12_500_000n }),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    const svc = new MeterAggregationService(
+      { createQueryBuilder: () => qb } as unknown as Repository<MeterEvent>,
+      {} as Repository<Organization>,
+      {} as MetersService,
+      {} as OrgFeeSchedulesService,
+      {} as CreditPricingService,
+      {} as DataSource,
+    );
+    const qty = await svc.aggregateMeter(
+      'org-1',
+      { id: 'm1', aggregation: MeterAggregationENUM.TIME_WEIGHTED } as Meter,
+      from,
+      to,
+    );
+    expect(qty).toBe(12_500_000n);
   });
 
   it('builds canonical period rating summary combining LLM + meters + base/flat fees', async () => {

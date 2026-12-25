@@ -385,4 +385,293 @@ describe('Meters, fees, caps & billing targets (e2e)', () => {
     expect([200, 201]).toContain(res.status);
     expect(jsonBody<{ status: string }>(res).status).toBe('SUBMITTED');
   });
+
+  it('exercises TIME_WEIGHTED carry-in with VOLUME rating, MAX/LAST caps ignoring voided, and HTTP_MAPPED/STRIPE redaction + validation', async () => {
+    const suffix = Date.now().toString(36);
+    const storageSlug = `storage-${suffix}`;
+    const peakSlug = `peak-${suffix}`;
+    const gaugeSlug = `gauge-${suffix}`;
+
+    let res = await server
+      .post('/v1/admin/organizations')
+      .set('X-Admin-Key', adminKey)
+      .send({ name: `Wave3Org-${suffix}`, emailRecipients: ['ops@wave3.test'] });
+    expect(res.status).toBe(201);
+    const orgId = jsonBody<{ id: string }>(res).id;
+
+    // 1. TIME_WEIGHTED storage meter + VOLUME rate card (<= 10 GB: $2/GB; > 10 GB: $1/GB)
+    res = await server
+      .post('/v1/admin/meters')
+      .set('X-Admin-Key', adminKey)
+      .send({ slug: storageSlug, displayName: 'Storage GB', unit: 'gb-month', aggregation: 'TIME_WEIGHTED' });
+    expect(res.status).toBe(201);
+    const storageMeterId = jsonBody<{ id: string }>(res).id;
+
+    res = await server
+      .post(`/v1/admin/meters/${storageMeterId}/rate-cards`)
+      .set('X-Admin-Key', adminKey)
+      .send({
+        version: '1.0',
+        pricingModel: 'VOLUME',
+        effectiveFrom: '2026-01-01T00:00:00.000Z',
+        tiers: [
+          { upToUnitsMicro: '10000000', unitPriceMicroCents: '200000000' },
+          { upToUnitsMicro: null, unitPriceMicroCents: '100000000' },
+        ],
+      });
+    expect(res.status).toBe(201);
+    const storageCardId = jsonBody<{ id: string }>(res).id;
+    res = await server.post(`/v1/admin/meters/rate-cards/${storageCardId}/publish`).set('X-Admin-Key', adminKey);
+    expect([200, 201]).toContain(res.status);
+
+    // 30-day window: 10 GB carried in from before periodStart, scaled to 20 GB at exact midpoint (day 15)
+    // Weighted average = (10 * 15 + 20 * 15) / 30 = 15 GB -> VOLUME tier (>10) => 15 * $1.00 = $15.00 (1500 cents)
+    const periodStart = new Date('2026-04-01T00:00:00.000Z');
+    const periodMid = new Date('2026-04-16T00:00:00.000Z');
+    const periodEnd = new Date('2026-05-01T00:00:00.000Z');
+
+    res = await server
+      .post('/v1/admin/meter-events')
+      .set('X-Admin-Key', adminKey)
+      .send({
+        orgId,
+        meterSlug: storageSlug,
+        occurredAt: '2026-03-20T00:00:00.000Z',
+        quantity: '10',
+        description: 'Prior baseline',
+      });
+    expect(res.status).toBe(201);
+
+    res = await server
+      .post('/v1/admin/meter-events')
+      .set('X-Admin-Key', adminKey)
+      .send({
+        orgId,
+        meterSlug: storageSlug,
+        occurredAt: periodMid.toISOString(),
+        quantity: '20',
+        description: 'Mid-period expansion',
+      });
+    expect(res.status).toBe(201);
+
+    res = await server
+      .get(`/v1/admin/organizations/${orgId}/rating-summary`)
+      .set('X-Admin-Key', adminKey)
+      .query({ from: periodStart.toISOString(), to: periodEnd.toISOString() });
+    expect(res.status).toBe(200);
+    const summary = jsonBody<{ totalCents: string; lines: Array<{ sku: string; quantityDecimal: string; totalCents: string }> }>(res);
+    expect(summary.totalCents).toBe('1500');
+    expect(summary.lines).toHaveLength(1);
+    expect(summary.lines[0]).toMatchObject({
+      sku: `meter:${storageSlug}`,
+      quantityDecimal: '15',
+      totalCents: '1500',
+    });
+
+    // 2. MAX and LAST meter caps ignoring voided events
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const earlierIso = new Date(now.getTime() - 60_000).toISOString();
+
+    res = await server
+      .post('/v1/admin/meters')
+      .set('X-Admin-Key', adminKey)
+      .send({ slug: peakSlug, displayName: 'Peak Concurrency', unit: 'conn', aggregation: 'MAX' });
+    expect(res.status).toBe(201);
+
+    res = await server
+      .post('/v1/admin/meters')
+      .set('X-Admin-Key', adminKey)
+      .send({ slug: gaugeSlug, displayName: 'Active Gauge', unit: 'unit', aggregation: 'LAST' });
+    expect(res.status).toBe(201);
+
+    // Peak: billable 40, voided 999 (must be ignored by MAX cap soft=50 hard=100)
+    res = await server
+      .post('/v1/admin/meter-events')
+      .set('X-Admin-Key', adminKey)
+      .send({ orgId, meterSlug: peakSlug, occurredAt: earlierIso, quantity: '40' });
+    expect(res.status).toBe(201);
+    res = await server
+      .post('/v1/admin/meter-events')
+      .set('X-Admin-Key', adminKey)
+      .send({ orgId, meterSlug: peakSlug, occurredAt: nowIso, quantity: '999' });
+    expect(res.status).toBe(201);
+    const voidPeakId = jsonBody<{ id: string }>(res).id;
+    res = await server
+      .post(`/v1/admin/organizations/${orgId}/meter-events/${voidPeakId}/void`)
+      .set('X-Admin-Key', adminKey)
+      .send({ reason: 'Bad spike' });
+    expect([200, 201]).toContain(res.status);
+
+    res = await server
+      .post(`/v1/admin/organizations/${orgId}/meter-caps`)
+      .set('X-Admin-Key', adminKey)
+      .send({ meterSlug: peakSlug, window: 'MONTH', softCap: '50', hardCap: '100' });
+    expect(res.status).toBe(201);
+
+    res = await server
+      .post(`/v1/admin/organizations/${orgId}/meters/${peakSlug}/check`)
+      .set('X-Admin-Key', adminKey)
+      .send({ additionalQuantity: '0' });
+    expect([200, 201]).toContain(res.status);
+    expect(jsonBody<{ canProceed: boolean; softCapExceeded: boolean; hardCapExceeded: boolean; usedMicro: string }>(res)).toMatchObject({
+      canProceed: true,
+      softCapExceeded: false,
+      hardCapExceeded: false,
+      usedMicro: '40000000',
+    });
+
+    // Gauge: earlier billable 15, later voided 99 -> LAST must pick 15
+    res = await server
+      .post('/v1/admin/meter-events')
+      .set('X-Admin-Key', adminKey)
+      .send({ orgId, meterSlug: gaugeSlug, occurredAt: earlierIso, quantity: '15' });
+    expect(res.status).toBe(201);
+    res = await server
+      .post('/v1/admin/meter-events')
+      .set('X-Admin-Key', adminKey)
+      .send({ orgId, meterSlug: gaugeSlug, occurredAt: nowIso, quantity: '99' });
+    expect(res.status).toBe(201);
+    const voidGaugeId = jsonBody<{ id: string }>(res).id;
+    res = await server
+      .post(`/v1/admin/organizations/${orgId}/meter-events/${voidGaugeId}/void`)
+      .set('X-Admin-Key', adminKey)
+      .send({ reason: 'Bad gauge' });
+    expect([200, 201]).toContain(res.status);
+
+    res = await server
+      .post(`/v1/admin/organizations/${orgId}/meter-caps`)
+      .set('X-Admin-Key', adminKey)
+      .send({ meterSlug: gaugeSlug, window: 'MONTH', softCap: '10', hardCap: '50' });
+    expect(res.status).toBe(201);
+
+    res = await server
+      .post(`/v1/admin/organizations/${orgId}/meters/${gaugeSlug}/check`)
+      .set('X-Admin-Key', adminKey)
+      .send({ additionalQuantity: '0' });
+    expect([200, 201]).toContain(res.status);
+    expect(jsonBody<{ canProceed: boolean; softCapExceeded: boolean; hardCapExceeded: boolean; usedMicro: string }>(res)).toMatchObject({
+      canProceed: true,
+      softCapExceeded: true,
+      hardCapExceeded: false,
+      usedMicro: '15000000',
+    });
+
+    // 3. HTTP_MAPPED & STRIPE targets: secret redaction, preview, PATCH preserving secret, type mismatch 400
+    res = await server
+      .post('/v1/admin/billing-targets')
+      .set('X-Admin-Key', adminKey)
+      .send({
+        orgId,
+        name: `HTTP-${suffix}`,
+        type: 'HTTP_MAPPED',
+        cadence: 'MONTHLY',
+        config: {
+          type: 'HTTP_MAPPED',
+          url: 'https://billing.example.com/ingest',
+          method: 'POST',
+          authType: 'BEARER',
+          authSecret: 'super-secret-http-token',
+          lineItemsKey: 'lines',
+          headerMappings: [{ source: 'orgId', target: 'customerId' }],
+          lineItemMappings: [
+            { source: 'sku', target: 'sku' },
+            { source: 'totalCents', target: 'amount', transform: 'CENTS_TO_DECIMAL' },
+          ],
+        },
+      });
+    expect(res.status).toBe(201);
+    const httpTarget = jsonBody<{ id: string; config: Record<string, unknown> }>(res);
+    expect(httpTarget.config.authSecret).toBeUndefined();
+    expect(httpTarget.config.authSecretConfigured).toBe(true);
+
+    res = await server
+      .post(`/v1/admin/billing-targets/${httpTarget.id}/preview`)
+      .set('X-Admin-Key', adminKey)
+      .send({ orgId, from: periodStart.toISOString(), to: periodEnd.toISOString() });
+    expect([200, 201]).toContain(res.status);
+    const httpPreview = jsonBody<{ output: string; totalCents: string }>(res);
+    expect(httpPreview.totalCents).toBe('1500');
+    expect(JSON.parse(httpPreview.output)).toMatchObject({
+      customerId: orgId,
+      lines: [{ sku: `meter:${storageSlug}`, amount: '15.00' }],
+    });
+
+    // PATCH without authSecret keeps stored secret (authSecretConfigured remains true)
+    res = await server
+      .patch(`/v1/admin/billing-targets/${httpTarget.id}`)
+      .set('X-Admin-Key', adminKey)
+      .send({
+        name: `HTTP-${suffix}-v2`,
+        config: {
+          type: 'HTTP_MAPPED',
+          url: 'https://billing.example.com/v2/ingest',
+          method: 'POST',
+          authType: 'BEARER',
+          authSecretConfigured: true,
+          lineItemsKey: 'items',
+          headerMappings: [{ source: 'orgId', target: 'customerId' }],
+          lineItemMappings: [{ source: 'sku', target: 'sku' }],
+        },
+      });
+    expect(res.status).toBe(200);
+    const patchedHttp = jsonBody<{ name: string; config: Record<string, unknown> }>(res);
+    expect(patchedHttp.name).toBe(`HTTP-${suffix}-v2`);
+    expect(patchedHttp.config.authSecret).toBeUndefined();
+    expect(patchedHttp.config.authSecretConfigured).toBe(true);
+
+    // Mismatched config.type on PATCH -> 400
+    res = await server
+      .patch(`/v1/admin/billing-targets/${httpTarget.id}`)
+      .set('X-Admin-Key', adminKey)
+      .send({
+        config: { type: 'STRIPE', mode: 'BOTH', stripeCustomerId: 'cus_bad' },
+      });
+    expect(res.status).toBe(400);
+
+    // STRIPE target redaction + dry-run preview
+    res = await server
+      .post('/v1/admin/billing-targets')
+      .set('X-Admin-Key', adminKey)
+      .send({
+        orgId,
+        name: `Stripe-${suffix}`,
+        type: 'STRIPE',
+        cadence: 'MONTHLY',
+        config: {
+          type: 'STRIPE',
+          mode: 'BOTH',
+          apiKey: 'sk_test_secret_value_1234',
+          stripeCustomerId: 'cus_wave3',
+          meterEventMap: { [storageSlug]: 'storage_gb' },
+        },
+      });
+    expect(res.status).toBe(201);
+    const stripeTarget = jsonBody<{ id: string; config: Record<string, unknown> }>(res);
+    expect(stripeTarget.config.apiKey).toBeUndefined();
+    expect(stripeTarget.config.apiKeyConfigured).toBe(true);
+
+    res = await server
+      .post(`/v1/admin/billing-targets/${stripeTarget.id}/preview`)
+      .set('X-Admin-Key', adminKey)
+      .send({ orgId, from: periodStart.toISOString(), to: periodEnd.toISOString() });
+    expect([200, 201]).toContain(res.status);
+    const stripePreview = jsonBody<{ output: string; totalCents: string }>(res);
+    expect(stripePreview.totalCents).toBe('1500');
+    const planned = JSON.parse(stripePreview.output) as Array<{ url: string; form: Record<string, string> }>;
+    expect(planned.some((p) => p.url.includes('/meter_events') && p.form.event_name === 'storage_gb' && p.form['payload[value]'] === '15')).toBe(true);
+    expect(planned.some((p) => p.url.includes('/invoiceitems') && p.form.amount === '1500')).toBe(true);
+
+    // Mismatched config.type on POST -> 400
+    res = await server
+      .post('/v1/admin/billing-targets')
+      .set('X-Admin-Key', adminKey)
+      .send({
+        orgId,
+        name: 'BadMismatch',
+        type: 'STRIPE',
+        config: { type: 'CSV_TEMPLATE', columns: [] },
+      });
+    expect(res.status).toBe(400);
+  });
 });

@@ -35,23 +35,37 @@ export function redactTargetConfig(config: BillingTargetConfigDTO): BillingTarge
   return config;
 }
 
+function sanitizeTargetConfig(config: BillingTargetConfigDTO): BillingTargetConfigDTO {
+  if (config.type === 'HTTP_MAPPED') {
+    const rest = { ...config };
+    delete rest.authSecretConfigured;
+    return rest;
+  }
+  if (config.type === 'STRIPE') {
+    const rest = { ...config };
+    delete rest.apiKeyConfigured;
+    return rest;
+  }
+  return config;
+}
+
 function mergeTargetConfig(
   existing: BillingTargetConfigDTO,
   incoming: BillingTargetConfigDTO,
 ): BillingTargetConfigDTO {
   if (incoming.type === 'HTTP_MAPPED' && existing.type === 'HTTP_MAPPED') {
-    return {
+    return sanitizeTargetConfig({
       ...incoming,
       authSecret: incoming.authSecret === undefined ? existing.authSecret : incoming.authSecret,
-    };
+    });
   }
   if (incoming.type === 'STRIPE' && existing.type === 'STRIPE') {
-    return {
+    return sanitizeTargetConfig({
       ...incoming,
       apiKey: incoming.apiKey === undefined ? existing.apiKey : incoming.apiKey,
-    };
+    });
   }
-  return incoming;
+  return sanitizeTargetConfig(incoming);
 }
 
 export function toBillingTargetDTO(t: BillingTarget): BillingTargetDTO {
@@ -116,6 +130,9 @@ export class BillingTargetsService {
   }
 
   createTarget(dto: CreateBillingTargetDTO): Promise<BillingTarget> {
+    if (dto.config.type !== dto.type) {
+      throw new BadRequestException(`config.type '${dto.config.type}' must match target type '${dto.type}'`);
+    }
     return this.targetsRepo.save(
       this.targetsRepo.create({
         orgId: dto.orgId ?? null,
@@ -123,7 +140,7 @@ export class BillingTargetsService {
         type: dto.type,
         cadence: dto.cadence ?? undefined,
         isActive: dto.isActive ?? true,
-        config: dto.config,
+        config: sanitizeTargetConfig(dto.config),
       }),
     );
   }
@@ -133,7 +150,12 @@ export class BillingTargetsService {
     if (dto.name !== undefined) t.name = dto.name;
     if (dto.cadence !== undefined) t.cadence = dto.cadence;
     if (dto.isActive !== undefined) t.isActive = dto.isActive;
-    if (dto.config !== undefined) t.config = mergeTargetConfig(t.config, dto.config);
+    if (dto.config !== undefined) {
+      if (dto.config.type !== t.type) {
+        throw new BadRequestException(`config.type '${dto.config.type}' must match target type '${t.type}'`);
+      }
+      t.config = mergeTargetConfig(t.config, dto.config);
+    }
     return this.targetsRepo.save(t);
   }
 

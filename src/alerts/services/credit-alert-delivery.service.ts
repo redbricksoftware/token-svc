@@ -105,6 +105,13 @@ export class CreditAlertDeliveryService {
         text: `Org ${safeName} has used up its credits for period ${job.periodKey}. Further usage continues and is billed as overage.\nSpent: ${job.spentCredits} credits\nAllotment: ${job.allotmentCredits} credits`,
       };
     }
+    if (job.type === 'CREDIT_VELOCITY_WARNING') {
+      const windowLabel = job.thresholdKind.startsWith('WEEKLY_WARN_') ? 'Weekly' : 'Daily';
+      return {
+        title: `[token-svc] ${windowLabel} credit velocity warning reached for ${safeName}`,
+        text: `Org ${safeName} reached its ${windowLabel.toLowerCase()} credit velocity soft-cap warning during period ${job.periodKey}.\nPeriod spent: ${job.spentCredits} credits\nPeriod allotment: ${job.allotmentCredits} credits`,
+      };
+    }
     const title = `[token-svc] Credit ${job.thresholdKind} crossed for ${safeName}`;
     const pctLine = job.percent != null ? `\nPercent of allotment: ${job.percent}%` : '';
     const text = `Org ${safeName} crossed the ${job.thresholdKind} credit threshold for period ${job.periodKey}.\nSpent: ${job.spentCredits} credits\nAllotment: ${job.allotmentCredits} credits${pctLine}`;

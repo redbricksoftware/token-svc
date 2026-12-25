@@ -85,6 +85,13 @@ export class MeterAggregationService {
       case MeterAggregationENUM.TIME_WEIGHTED: {
         const totalWindowMs = BigInt(to.getTime() - from.getTime());
         if (totalWindowMs <= 0n) return 0n;
+        const prior = await this.eventsRepo
+          .createQueryBuilder('e')
+          .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+          .andWhere('e.billable = true AND e.occurred_at < :from', { from })
+          .orderBy('e.occurred_at', 'DESC')
+          .addOrderBy('e.created_at', 'DESC')
+          .getOne();
         const events = await this.eventsRepo
           .createQueryBuilder('e')
           .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
@@ -92,8 +99,13 @@ export class MeterAggregationService {
           .orderBy('e.occurred_at', 'ASC')
           .addOrderBy('e.created_at', 'ASC')
           .getMany();
-        if (events.length === 0) return 0n;
+        if (!prior && events.length === 0) return 0n;
         let weightedSum = 0n;
+        if (prior) {
+          const firstEnd = events[0]?.occurredAt.getTime() ?? to.getTime();
+          const dt = BigInt(Math.max(0, firstEnd - from.getTime()));
+          weightedSum += prior.quantityMicro * dt;
+        }
         for (let i = 0; i < events.length; i++) {
           const cur = events[i]!;
           const nextTime = i + 1 < events.length ? events[i + 1]!.occurredAt.getTime() : to.getTime();

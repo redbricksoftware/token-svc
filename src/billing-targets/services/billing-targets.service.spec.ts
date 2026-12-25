@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   BillingSubmissionStatusENUM,
   BillingTargetCadenceENUM,
@@ -97,5 +98,139 @@ describe('BillingTargetsService', () => {
     expect(sub.status).toBe(BillingSubmissionStatusENUM.SUBMITTED);
     expect(sub.outputPreview).toBe('SKU\nfee:1');
     expect(sub.attempts).toBe(1);
+  });
+
+  it('rejects mismatched config.type on createTarget and updateTarget', async () => {
+    const existing: BillingTarget = {
+      id: 't-http',
+      orgId: 'o1',
+      name: 'HTTP',
+      type: BillingTargetTypeENUM.HTTP_MAPPED,
+      cadence: BillingTargetCadenceENUM.MONTHLY,
+      isActive: true,
+      config: {
+        type: 'HTTP_MAPPED',
+        url: 'https://x.test',
+        authSecret: 'keep-me',
+        headerMappings: [],
+        lineItemMappings: [],
+      },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const targetsRepo = {
+      findOneBy: jest.fn().mockResolvedValue(existing),
+      create: jest.fn((v: Partial<BillingTarget>) => v as BillingTarget),
+      save: jest.fn(async (v: BillingTarget) => v),
+    };
+    const mapper = new TemplateMapperService();
+    const svc = new BillingTargetsService(
+      targetsRepo as unknown as Repository<BillingTarget>,
+      {} as Repository<BillingSubmission>,
+      {} as MeterAggregationService,
+      new CsvTemplateAdapter(mapper),
+      new HttpMappedAdapter(mapper),
+      new StripeSubmissionAdapter(),
+    );
+
+    expect(() =>
+      svc.createTarget({
+        name: 'Bad',
+        type: BillingTargetTypeENUM.STRIPE,
+        config: { type: 'CSV_TEMPLATE', columns: [] },
+      }),
+    ).toThrow(BadRequestException);
+
+    await expect(
+      svc.updateTarget('t-http', {
+        config: { type: 'STRIPE', mode: 'BOTH', stripeCustomerId: 'cus_1' },
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('preserves stored secrets and strips transient *Configured flags on updateTarget', async () => {
+    const httpTarget: BillingTarget = {
+      id: 't-http',
+      orgId: 'o1',
+      name: 'HTTP',
+      type: BillingTargetTypeENUM.HTTP_MAPPED,
+      cadence: BillingTargetCadenceENUM.MONTHLY,
+      isActive: true,
+      config: {
+        type: 'HTTP_MAPPED',
+        url: 'https://x.test',
+        authType: 'BEARER',
+        authSecret: 'keep-http-secret',
+        headerMappings: [],
+        lineItemMappings: [],
+      },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const stripeTarget: BillingTarget = {
+      id: 't-stripe',
+      orgId: 'o1',
+      name: 'Stripe',
+      type: BillingTargetTypeENUM.STRIPE,
+      cadence: BillingTargetCadenceENUM.MONTHLY,
+      isActive: true,
+      config: {
+        type: 'STRIPE',
+        mode: 'BOTH',
+        apiKey: 'sk_live_keep',
+        stripeCustomerId: 'cus_1',
+      },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const targetsRepo = {
+      findOneBy: jest.fn(async ({ id }: { id: string }) => (id === 't-http' ? { ...httpTarget } : { ...stripeTarget })),
+      save: jest.fn(async (v: BillingTarget) => v),
+    };
+    const mapper = new TemplateMapperService();
+    const svc = new BillingTargetsService(
+      targetsRepo as unknown as Repository<BillingTarget>,
+      {} as Repository<BillingSubmission>,
+      {} as MeterAggregationService,
+      new CsvTemplateAdapter(mapper),
+      new HttpMappedAdapter(mapper),
+      new StripeSubmissionAdapter(),
+    );
+
+    const updatedHttp = await svc.updateTarget('t-http', {
+      config: {
+        type: 'HTTP_MAPPED',
+        url: 'https://new.test',
+        authType: 'BEARER',
+        authSecretConfigured: true,
+        headerMappings: [],
+        lineItemMappings: [],
+      },
+    });
+    expect(updatedHttp.config).toEqual({
+      type: 'HTTP_MAPPED',
+      url: 'https://new.test',
+      authType: 'BEARER',
+      authSecret: 'keep-http-secret',
+      headerMappings: [],
+      lineItemMappings: [],
+    });
+    expect('authSecretConfigured' in updatedHttp.config).toBe(false);
+
+    const updatedStripe = await svc.updateTarget('t-stripe', {
+      config: {
+        type: 'STRIPE',
+        mode: 'METER_EVENTS',
+        apiKeyConfigured: true,
+        stripeCustomerId: 'cus_2',
+      },
+    });
+    expect(updatedStripe.config).toEqual({
+      type: 'STRIPE',
+      mode: 'METER_EVENTS',
+      apiKey: 'sk_live_keep',
+      stripeCustomerId: 'cus_2',
+    });
+    expect('apiKeyConfigured' in updatedStripe.config).toBe(false);
   });
 });
