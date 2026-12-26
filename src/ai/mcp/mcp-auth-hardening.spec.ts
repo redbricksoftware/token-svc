@@ -1,5 +1,6 @@
 import { jest } from '@jest/globals';
 import type { ApiKeyService } from '../../auth/services/api-key.service.js';
+import { TokenAiModule } from '../ai.module.js';
 import { McpAuthService } from './mcp-auth.service.js';
 import { TOOL_SCOPE_REGISTRY } from './mcp-auth.types.js';
 
@@ -84,6 +85,15 @@ describe('McpAuthService hardening', () => {
       'token_svc_update_billing_target',
     ]) {
       expect(TOOL_SCOPE_REGISTRY.get(tool)).toEqual(['token:billing:admin']);
+    }
+  });
+
+  it('TokenAiModule.register only exports its own providers or imported modules', () => {
+    const dyn = TokenAiModule.register();
+    const providers = new Set(dyn.providers ?? []);
+    const imports = new Set(dyn.imports ?? []);
+    for (const exp of dyn.exports ?? []) {
+      expect(providers.has(exp as never) || imports.has(exp as never)).toBe(true);
     }
   });
 });

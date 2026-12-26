@@ -154,8 +154,7 @@ export class TokenAiModule {
         AiModelFactory,
         AiProposalService,
         AiSelfMeteringService,
-        McpAuthService,
-        McpScopeGuard,
+        mcpAuthModule,
       ],
     };
   }
