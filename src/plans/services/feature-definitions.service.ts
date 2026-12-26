@@ -124,16 +124,61 @@ export class FeatureDefinitionsService {
     if (dto.name !== undefined) feature.name = dto.name.trim();
     if (dto.description !== undefined) feature.description = dto.description?.trim() || null;
     if (dto.isActive !== undefined) feature.isActive = dto.isActive;
-    if (dto.options !== undefined) {
-      feature.options = normalizeOptions(feature.valueType, dto.options);
+
+    const nextType = dto.valueType ?? feature.valueType;
+    const typeChanged = nextType !== feature.valueType;
+    const nextOptions =
+      dto.options !== undefined || typeChanged
+        ? normalizeOptions(nextType, dto.options ?? feature.options)
+        : feature.options;
+
+    if (typeChanged || dto.options !== undefined) {
+      const candidate = { key: feature.key, valueType: nextType, options: nextOptions };
+      const plans = await this.plansRepo.find();
+      const incompatiblePlan = plans.some((p) => {
+        if (!Object.prototype.hasOwnProperty.call(p.entitlements ?? {}, feature.key)) return false;
+        try {
+          validateFeatureValue(candidate, p.entitlements[feature.key], `entitlements.${feature.key}`);
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      const assignments = await this.assignmentsRepo.find({ where: { isActive: true } });
+      const incompatibleOverride = assignments.some((a) => {
+        if (!Object.prototype.hasOwnProperty.call(a.entitlementOverrides ?? {}, feature.key)) return false;
+        try {
+          validateFeatureValue(candidate, a.entitlementOverrides[feature.key], `entitlementOverrides.${feature.key}`);
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      if (incompatiblePlan || incompatibleOverride) {
+        throw new ConflictException(
+          `cannot update feature '${feature.key}' type/options: existing plan(s) or active organization override(s) have incompatible values`,
+        );
+      }
     }
+
+    feature.valueType = nextType;
+    feature.options = nextOptions;
+
     if (dto.defaultValue !== undefined) {
       feature.defaultValue =
         dto.defaultValue === null
           ? null
           : validateFeatureValue(feature, dto.defaultValue, 'defaultValue');
-    } else if (feature.defaultValue !== null && isSelectFeatureType(feature.valueType)) {
-      feature.defaultValue = validateFeatureValue(feature, feature.defaultValue, 'defaultValue');
+    } else if (feature.defaultValue !== null) {
+      try {
+        feature.defaultValue = validateFeatureValue(feature, feature.defaultValue, 'defaultValue');
+      } catch (err) {
+        if (typeChanged || dto.options !== undefined) {
+          feature.defaultValue = null;
+        } else {
+          throw err;
+        }
+      }
     }
     return this.featuresRepo.save(feature);
   }

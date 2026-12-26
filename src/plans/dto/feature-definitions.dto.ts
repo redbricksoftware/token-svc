@@ -85,6 +85,11 @@ export class UpdateFeatureDefinitionDto {
   @MaxLength(2000)
   description?: string | null;
 
+  @ApiPropertyOptional({ enum: FeatureValueTypeENUM })
+  @IsOptional()
+  @IsEnum(FeatureValueTypeENUM)
+  valueType?: FeatureValueTypeENUM;
+
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()

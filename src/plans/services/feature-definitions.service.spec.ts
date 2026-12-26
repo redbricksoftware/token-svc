@@ -110,4 +110,39 @@ describe('FeatureDefinitionsService', () => {
     await svc.deleteFeature('f1');
     expect(featuresRepo.delete).toHaveBeenCalledWith({ id: 'f1' });
   });
+
+  it('allows changing valueType when unused and rejects incompatible stored values', async () => {
+    featuresRepo.findOneBy.mockResolvedValue({
+      id: 'f1',
+      key: 'maxSeats',
+      name: 'Max Seats',
+      description: null,
+      valueType: FeatureValueTypeENUM.BOOLEAN,
+      options: [],
+      defaultValue: false,
+      isActive: true,
+    });
+    plansRepo.find.mockResolvedValue([]);
+    assignmentsRepo.find.mockResolvedValue([]);
+
+    const updated = await svc.updateFeature('f1', { valueType: FeatureValueTypeENUM.NUMBER });
+    expect(updated.valueType).toBe(FeatureValueTypeENUM.NUMBER);
+    expect(updated.defaultValue).toBeNull();
+
+    featuresRepo.findOneBy.mockResolvedValue({
+      id: 'f1',
+      key: 'maxSeats',
+      name: 'Max Seats',
+      description: null,
+      valueType: FeatureValueTypeENUM.BOOLEAN,
+      options: [],
+      defaultValue: false,
+      isActive: true,
+    });
+    plansRepo.find.mockResolvedValue([{ id: 'p1', entitlements: { maxSeats: true } }]);
+
+    await expect(
+      svc.updateFeature('f1', { valueType: FeatureValueTypeENUM.NUMBER }),
+    ).rejects.toThrow(ConflictException);
+  });
 });
