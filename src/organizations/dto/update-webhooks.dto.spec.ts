@@ -37,6 +37,57 @@ describe('UpdateWebhooksDto — webhook URL validation', () => {
   });
 });
 
+describe('UpdateWebhooksDto — WEBHOOK_URL_POLICY_RELAXED runtime evaluation', () => {
+  let prevRelaxed: string | undefined;
+  let prevNodeEnv: string | undefined;
+
+  beforeEach(() => {
+    prevRelaxed = process.env.WEBHOOK_URL_POLICY_RELAXED;
+    prevNodeEnv = process.env.NODE_ENV;
+  });
+
+  afterEach(() => {
+    if (prevRelaxed === undefined) delete process.env.WEBHOOK_URL_POLICY_RELAXED;
+    else process.env.WEBHOOK_URL_POLICY_RELAXED = prevRelaxed;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+  });
+
+  it('allows localhost and loopback http URLs when WEBHOOK_URL_POLICY_RELAXED=true in development', async () => {
+    process.env.WEBHOOK_URL_POLICY_RELAXED = 'true';
+    process.env.NODE_ENV = 'development';
+    const errors = await errorsFor({
+      alertWebhookUrl: 'http://localhost:3000/webhooks/token-svc/01a2adf5-c379-77e5-afc2-940ee7236025/alert',
+      billingWebhookUrl: 'http://127.0.0.1:3000/billing',
+    });
+    expect(errors.some((e) => e.property === 'alertWebhookUrl')).toBe(false);
+    expect(errors.some((e) => e.property === 'billingWebhookUrl')).toBe(false);
+  });
+
+  it('still rejects non-http(s) schemes and invalid URLs when WEBHOOK_URL_POLICY_RELAXED=true', async () => {
+    process.env.WEBHOOK_URL_POLICY_RELAXED = 'true';
+    process.env.NODE_ENV = 'development';
+    const ftpErrs = await errorsFor({ alertWebhookUrl: 'ftp://localhost:3000/hook' });
+    expect(ftpErrs.some((e) => e.property === 'alertWebhookUrl')).toBe(true);
+    const badErrs = await errorsFor({ billingWebhookUrl: 'not-a-url' });
+    expect(badErrs.some((e) => e.property === 'billingWebhookUrl')).toBe(true);
+  });
+
+  it('still rejects localhost http URLs when WEBHOOK_URL_POLICY_RELAXED=true in production', async () => {
+    process.env.WEBHOOK_URL_POLICY_RELAXED = 'true';
+    process.env.NODE_ENV = 'production';
+    const errors = await errorsFor({ alertWebhookUrl: 'http://localhost:3000/webhooks/token-svc/org/alert' });
+    expect(errors.some((e) => e.property === 'alertWebhookUrl')).toBe(true);
+  });
+
+  it('rejects localhost http URLs when WEBHOOK_URL_POLICY_RELAXED is unset', async () => {
+    delete process.env.WEBHOOK_URL_POLICY_RELAXED;
+    process.env.NODE_ENV = 'development';
+    const errors = await errorsFor({ alertWebhookUrl: 'http://localhost:3000/webhooks/token-svc/org/alert' });
+    expect(errors.some((e) => e.property === 'alertWebhookUrl')).toBe(true);
+  });
+});
+
 describe('UpdateWebhooksDto — webhook secret length validation (BOC-11)', () => {
   const SHORT_SECRET = 'tooshort'; // < 16 chars
   const VALID_SECRET = 'a'.repeat(16); // exactly 16 chars — minimum
