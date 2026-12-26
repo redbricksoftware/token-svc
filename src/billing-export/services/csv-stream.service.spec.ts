@@ -63,4 +63,65 @@ describe('CsvStreamService', () => {
     const empty = new CsvStreamService({ query: jest.fn().mockResolvedValue([]) } as unknown as DataSource);
     await expect(empty.assertConsistentWithFrozenTotal({ ...RUN, totalCostCents: 0n })).resolves.toBeUndefined();
   });
+
+  it('streams lines using queryRunner transaction, formats rows, handles rollback on error, and adopts old runs', async () => {
+    const now = new Date('2026-06-15T00:00:00.000Z');
+    const row = {
+      id: 'e1',
+      occurred_at: now,
+      name: 'chat',
+      description: 'desc',
+      llm_slug: 'openai',
+      model_slug: 'gpt-4o',
+      input_tokens: '10',
+      output_tokens: '5',
+      cache_write_tokens: '0',
+      cache_read_tokens: '0',
+      cost_cents: null,
+      not_billed: null,
+    };
+    const qr = {
+      connect: jest.fn().mockResolvedValue(undefined),
+      startTransaction: jest.fn().mockResolvedValue(undefined),
+      commitTransaction: jest.fn().mockResolvedValue(undefined),
+      rollbackTransaction: jest.fn().mockResolvedValue(undefined),
+      release: jest.fn().mockResolvedValue(undefined),
+      isTransactionActive: true,
+    };
+    const destroy = jest.fn();
+    const okStream = {
+      async *[Symbol.asyncIterator]() {
+        yield row;
+      },
+      destroy,
+    };
+    const qb: Record<string, unknown> = {};
+    for (const m of ['select', 'from', 'addSelect', 'innerJoin', 'leftJoin', 'where', 'andWhere', 'orderBy']) {
+      qb[m] = () => qb;
+    }
+    qb.stream = jest.fn().mockResolvedValueOnce(okStream).mockRejectedValueOnce(new Error('stream boom'));
+    const ds = {
+      createQueryRunner: () => qr,
+      createQueryBuilder: () => qb,
+      transaction: jest.fn(async (fn: (em: unknown) => Promise<unknown>) => fn({ query: jest.fn().mockResolvedValue([]) })),
+      query: jest.fn().mockResolvedValue([{ total: '100' }]),
+    } as unknown as DataSource;
+
+    const svc = new CsvStreamService(ds);
+    const out: string[] = [];
+    for await (const line of svc.runLines('run-1')) out.push(line);
+    expect(out).toHaveLength(2);
+    expect(out[1]).toContain('unknown');
+    expect(out[1]).toContain('2026-06');
+    expect(qr.commitTransaction).toHaveBeenCalledTimes(1);
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(qr.release).toHaveBeenCalledTimes(1);
+
+    await expect(drain(svc.lines(ORG, START, END))).rejects.toThrow('stream boom');
+    expect(qr.rollbackTransaction).toHaveBeenCalledTimes(1);
+
+    // Old run triggers adoptOldRuns inside transaction
+    await svc.assertConsistentWithFrozenTotal({ ...RUN, builtHash: 'different', totalCostCents: 100n });
+    expect(ds.transaction).toHaveBeenCalledTimes(1);
+  });
 });

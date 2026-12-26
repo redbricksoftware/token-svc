@@ -141,5 +141,95 @@ describe('CreditRateCardService', () => {
     expect(repo.findOne).toHaveBeenCalledWith({
       where: { slug: 'std-claude', status: CreditRateCardStatusENUM.PUBLISHED },
     });
+
+    await svc.resolvePublished({ llmSlug: 'anthropic', modelSlug: 'claude-sonnet-4' });
+    expect(repo.findOne).toHaveBeenLastCalledWith({
+      where: { llmSlug: 'anthropic', modelSlug: 'claude-sonnet-4', status: CreditRateCardStatusENUM.PUBLISHED },
+      order: { publishedAt: 'DESC', createdAt: 'DESC' },
+    });
+  });
+
+  it('covers list, getById 404, updateDraft fields & errors, deleteDraft, marginReadout errors, and retire', async () => {
+    const { svc, repo, catalog, creditPricing } = setup();
+    const { BadRequestException, NotFoundException } = await import('@nestjs/common');
+    const { UnpricedModelError } = await import('../../catalog/services/catalog.service.js');
+
+    await expect(
+      svc.createDraft({
+        slug: 'bad',
+        version: '1',
+        llmSlug: 'a',
+        modelSlug: 'b',
+        inPerCredit: 1,
+        outPerCredit: 1,
+        cacheReadPerCredit: 1,
+        cacheWritePerCredit: 1,
+        marginFloorBps: 15000,
+        marginTargetBps: 10000,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    repo.find.mockResolvedValueOnce([makeCard()]);
+    expect(await svc.list({ status: CreditRateCardStatusENUM.DRAFT, llmSlug: 'anthropic', modelSlug: 'claude-sonnet-4' })).toHaveLength(1);
+
+    repo.findOneBy.mockResolvedValueOnce(null);
+    await expect(svc.getById('missing')).rejects.toBeInstanceOf(NotFoundException);
+
+    repo.findOneBy.mockResolvedValueOnce(makeCard({ revision: 1 }));
+    const updated = await svc.updateDraft('rc-1', {
+      expectedRevision: 1,
+      llmSlug: 'openai',
+      modelSlug: 'gpt-4o',
+      inPerCredit: 1000,
+      outPerCredit: 200,
+      cacheReadPerCredit: 5000,
+      cacheWritePerCredit: 800,
+      marginTargetBps: 16000,
+      marginFloorBps: 11000,
+      rateChangeNote: 'note',
+    });
+    expect(updated.llmSlug).toBe('openai');
+    expect(updated.rateChangeNote).toBe('note');
+
+    repo.findOneBy.mockResolvedValueOnce(makeCard({ revision: 1 }));
+    await expect(svc.updateDraft('rc-1', { expectedRevision: 1, marginFloorBps: 20000, marginTargetBps: 10000 })).rejects.toBeInstanceOf(BadRequestException);
+
+    repo.findOneBy.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.DRAFT }));
+    await svc.deleteDraft('rc-1');
+    expect(repo.delete).toHaveBeenCalledWith({ id: 'rc-1' });
+
+    repo.findOneBy.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.PUBLISHED }));
+    await expect(svc.deleteDraft('rc-1')).rejects.toBeInstanceOf(ConflictException);
+
+    // marginReadout happy path + UnpricedModelError + null price + missing peg
+    repo.findOneBy.mockResolvedValueOnce(makeCard());
+    expect((await svc.marginReadout('rc-1')).admissible).toBe(true);
+
+    repo.findOneBy.mockResolvedValueOnce(makeCard());
+    catalog.resolvePriceAt.mockRejectedValueOnce(new UnpricedModelError('unpriced', null));
+    await expect(svc.marginReadout('rc-1')).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    repo.findOneBy.mockResolvedValueOnce(makeCard());
+    catalog.resolvePriceAt.mockResolvedValueOnce({ model: { id: 'm1' }, price: null });
+    await expect(svc.marginReadout('rc-1')).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    repo.findOneBy.mockResolvedValueOnce(makeCard());
+    creditPricing.currentOrNull.mockResolvedValueOnce(null);
+    await expect(svc.marginReadout('rc-1')).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    // retire happy path and non-published guard
+    repo.findOneBy.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.PUBLISHED }));
+    expect((await svc.retire('rc-1')).status).toBe(CreditRateCardStatusENUM.RETIRED);
+
+    repo.findOneBy.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.DRAFT }));
+    await expect(svc.retire('rc-1')).rejects.toBeInstanceOf(ConflictException);
+
+    // publish missing, non-draft, revision mismatch
+    repo.findOne.mockResolvedValueOnce(null);
+    await expect(svc.publish('missing', { expectedRevision: 1 })).rejects.toBeInstanceOf(NotFoundException);
+    repo.findOne.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.PUBLISHED }));
+    await expect(svc.publish('rc-1', { expectedRevision: 1 })).rejects.toBeInstanceOf(ConflictException);
+    repo.findOne.mockResolvedValueOnce(makeCard({ revision: 3 }));
+    await expect(svc.publish('rc-1', { expectedRevision: 1 })).rejects.toBeInstanceOf(ConflictException);
   });
 });

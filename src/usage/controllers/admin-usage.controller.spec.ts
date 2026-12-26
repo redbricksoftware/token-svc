@@ -122,6 +122,28 @@ describe('AdminUsageController — rollups and breakdown', () => {
     aggregation.getBreakdownByDimension.mockResolvedValueOnce({ items: [], from: '2026-05-01', to: '2026-06-01', by: 'MODEL' });
     await controller.getBreakdown('orgA', '2026-05-01', '2026-06-01', 'MODEL');
     expect(aggregation.getBreakdownByDimension).toHaveBeenCalledWith('orgA', '2026-05-01', '2026-06-01', 'MODEL');
+    aggregation.getBreakdownByDimension.mockResolvedValueOnce({ items: [], from: '2026-05-01', to: '2026-06-01', by: 'MODEL' });
+    await controller.getBreakdown('orgA', '2026-05-01', '2026-06-01', 'MODEL', 'true', 'org');
+    expect(aggregation.getBreakdownByDimension).toHaveBeenCalledWith('orgA', '2026-05-01', '2026-06-01', 'MODEL', { includeDescendants: true, groupBy: 'org' });
     await expect(controller.getBreakdown('orgA', '2026-05-01', '2026-06-01', 'FLOW' as 'MODEL')).rejects.toThrow(/by must be one of/);
+  });
+
+  it('POST /batch handles mixed success and error items including HttpException shapes', async () => {
+    const { BadRequestException, HttpException } = await import('@nestjs/common');
+    const postSpy = jest.spyOn(controller, 'post')
+      .mockResolvedValueOnce({ id: 'e1', replayed: false, costCents: '10', costUsd: '$0.10', creditsChargedMicro: '100', creditHoldStatus: null })
+      .mockRejectedValueOnce(new BadRequestException({ message: ['bad1', 'bad2'], code: 'INVALID_EVENT' }))
+      .mockRejectedValueOnce(new HttpException('plain string error', 422))
+      .mockRejectedValueOnce(new Error('unexpected failure'));
+
+    const res = await controller.postBatch({
+      events: [{} as never, {} as never, {} as never, {} as never],
+    });
+    expect(postSpy).toHaveBeenCalledTimes(4);
+    expect(res.succeededCount).toBe(1);
+    expect(res.failedCount).toBe(3);
+    expect(res.results[1]).toMatchObject({ ok: false, status: 400, code: 'INVALID_EVENT', message: 'bad1; bad2' });
+    expect(res.results[2]).toMatchObject({ ok: false, status: 422, code: 'HTTP_422', message: 'plain string error' });
+    expect(res.results[3]).toMatchObject({ ok: false, status: 500, code: 'HTTP_500', message: 'unexpected failure' });
   });
 });

@@ -185,13 +185,13 @@ describe('BillingTargetsService', () => {
       new StripeSubmissionAdapter(),
     );
 
-    expect(() =>
+    await expect(
       svc.createTarget({
         name: 'Bad',
         type: BillingTargetTypeENUM.STRIPE,
         config: { type: 'CSV_TEMPLATE', columns: [] },
       }),
-    ).toThrow(BadRequestException);
+    ).rejects.toThrow(BadRequestException);
 
     await expect(
       svc.updateTarget('t-http', {
@@ -286,5 +286,170 @@ describe('BillingTargetsService', () => {
       stripeCustomerId: 'cus_2',
     });
     expect('apiKeyConfigured' in updatedStripe.config).toBe(false);
+  });
+
+  it('covers DTO mappers, CRUD, encryption, preview, adapter failures, listSubmissions, getSubmissionCsv, and replaySubmission', async () => {
+    const now = new Date('2026-06-15T00:00:00.000Z');
+    const csvTarget: BillingTarget = {
+      id: 't-csv',
+      orgId: 'o1',
+      name: 'CSV',
+      type: BillingTargetTypeENUM.CSV_TEMPLATE,
+      cadence: BillingTargetCadenceENUM.MONTHLY,
+      isActive: true,
+      config: { type: 'CSV_TEMPLATE', columns: [{ header: 'SKU', source: 'sku' }] },
+      configEnc: Buffer.from('enc'),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const httpTarget: BillingTarget = {
+      ...csvTarget,
+      id: 't-http',
+      orgId: null,
+      type: BillingTargetTypeENUM.HTTP_MAPPED,
+      config: { type: 'HTTP_MAPPED', url: 'https://x.test', headerMappings: [], lineItemMappings: [] },
+      configEnc: Buffer.from('enc-global'),
+    };
+    const stripeTarget: BillingTarget = {
+      ...csvTarget,
+      id: 't-stripe',
+      type: BillingTargetTypeENUM.STRIPE,
+      config: { type: 'STRIPE', mode: 'BOTH', stripeCustomerId: 'cus_1' },
+      configEnc: null,
+    };
+    const qb = {
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([
+        { id: 's1', createdAt: now },
+        { id: 's2', createdAt: now },
+      ]),
+    };
+    const targetsRepo = {
+      find: jest.fn().mockResolvedValue([csvTarget]),
+      findOneBy: jest.fn(async ({ id }: { id: string }) =>
+        id === 't-csv' ? csvTarget : id === 't-http' ? httpTarget : id === 't-stripe' ? stripeTarget : null,
+      ),
+      create: jest.fn((v: Partial<BillingTarget>) => ({ id: 't-new', createdAt: now, updatedAt: now, ...v }) as BillingTarget),
+      save: jest.fn(async (v: BillingTarget) => v),
+      delete: jest.fn().mockResolvedValueOnce({ affected: 1 }).mockResolvedValueOnce({ affected: 0 }),
+    };
+    const submissionsRepo = {
+      findOneBy: jest.fn().mockResolvedValue(null),
+      create: jest.fn((v: Partial<BillingSubmission>) => ({ id: 'sub-new', createdAt: now, ...v }) as BillingSubmission),
+      save: jest.fn(async (v: BillingSubmission) => v),
+      createQueryBuilder: jest.fn().mockReturnValue(qb),
+    };
+    const summary = {
+      orgId: 'o1',
+      orgName: 'Acme',
+      currency: 'USD',
+      from: '2026-06-01T00:00:00.000Z',
+      to: '2026-07-01T00:00:00.000Z',
+      totalCents: '100',
+      totalUsd: '$1.00',
+      totalCreditsMicro: '0',
+      lines: [],
+    };
+    const agg = { buildOrgPeriodSummary: jest.fn().mockResolvedValue(summary) };
+    const httpAdapter = { execute: jest.fn().mockRejectedValue(new Error('http 500')) };
+    const stripeAdapter = {
+      execute: jest.fn().mockResolvedValue({ contentType: 'application/json', outputPreview: '{}', externalRef: 'inv_1' }),
+    };
+    const tenantCrypto = {
+      encryptForOrg: jest.fn().mockResolvedValue(Buffer.from('enc-org')),
+      encryptGlobal: jest.fn().mockResolvedValue(Buffer.from('enc-g')),
+      decryptForOrg: jest.fn().mockResolvedValue(JSON.stringify(csvTarget.config)),
+      decryptGlobal: jest.fn().mockResolvedValue(JSON.stringify(httpTarget.config)),
+    };
+    const mapper = new TemplateMapperService();
+    const { toBillingTargetDTO, toBillingSubmissionDTO } = await import('./billing-targets.service.js');
+    const svc = new BillingTargetsService(
+      targetsRepo as unknown as Repository<BillingTarget>,
+      submissionsRepo as unknown as Repository<BillingSubmission>,
+      agg as unknown as MeterAggregationService,
+      new CsvTemplateAdapter(mapper),
+      httpAdapter as unknown as HttpMappedAdapter,
+      stripeAdapter as unknown as StripeSubmissionAdapter,
+      tenantCrypto as never,
+    );
+
+    expect(toBillingTargetDTO(csvTarget).id).toBe('t-csv');
+    expect(
+      toBillingSubmissionDTO({
+        id: 's1',
+        targetId: 't-csv',
+        orgId: 'o1',
+        periodStart: now,
+        periodEnd: now,
+        status: BillingSubmissionStatusENUM.SUBMITTED,
+        attempts: 1,
+        externalRef: 'ext',
+        totalCents: 100n,
+        lineCount: 1,
+        outputPreview: 'csv',
+        lastError: null,
+        submittedAt: now,
+        createdAt: now,
+      } as BillingSubmission).submittedAt,
+    ).toBe(now.toISOString());
+
+    expect(await svc.listTargets('o1')).toHaveLength(1);
+    expect(await svc.listTargets()).toHaveLength(1);
+    expect(await svc.listActiveTargets()).toHaveLength(1);
+    await expect(svc.getTargetById('missing')).rejects.toThrow('not found');
+
+    const created = await svc.createTarget({
+      name: 'Global HTTP',
+      type: BillingTargetTypeENUM.HTTP_MAPPED,
+      config: { type: 'HTTP_MAPPED', url: 'https://x.test', headerMappings: [], lineItemMappings: [] },
+    });
+    expect(created.configEnc).toEqual(Buffer.from('enc-g'));
+
+    const updated = await svc.updateTarget('t-csv', { name: 'Renamed', cadence: BillingTargetCadenceENUM.WEEKLY, isActive: false });
+    expect(updated.name).toBe('Renamed');
+
+    await svc.deleteTarget('t-csv');
+    await expect(svc.deleteTarget('missing')).rejects.toThrow('not found');
+
+    const prev = await svc.preview('t-csv', { orgId: 'o1', from: '2026-06-01T00:00:00.000Z', to: '2026-07-01T00:00:00.000Z' });
+    expect(prev.targetId).toBe('t-csv');
+
+    // Adapter failure records FAILED submission
+    const failedSub = await svc.submit('t-http', { orgId: 'o1', from: '2026-06-01T00:00:00.000Z', to: '2026-07-01T00:00:00.000Z' });
+    expect(failedSub.status).toBe(BillingSubmissionStatusENUM.FAILED);
+    expect(failedSub.lastError).toBe('http 500');
+
+    // Stripe adapter succeeds
+    const stripeSub = await svc.submit('t-stripe', { orgId: 'o1', from: '2026-06-01T00:00:00.000Z', to: '2026-07-01T00:00:00.000Z', idempotencyKey: 'k-stripe' });
+    expect(stripeSub.status).toBe(BillingSubmissionStatusENUM.SUBMITTED);
+
+    // listSubmissions filters & cursor validation
+    const page = await svc.listSubmissions({ targetId: 't-csv', orgId: 'o1', status: BillingSubmissionStatusENUM.SUBMITTED, limit: 1, cursor: `${now.toISOString()}|s0` });
+    expect(page.items).toHaveLength(1);
+    expect(page.nextCursor).toBe(`${now.toISOString()}|s1`);
+    await expect(svc.listSubmissions({ cursor: 'bad' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.listSubmissions({ cursor: 'not-date|id' })).rejects.toBeInstanceOf(BadRequestException);
+
+    // getSubmissionCsv
+    submissionsRepo.findOneBy.mockResolvedValueOnce(null);
+    await expect(svc.getSubmissionCsv('missing')).rejects.toThrow('not found');
+    submissionsRepo.findOneBy.mockResolvedValueOnce({ id: 's1', outputPreview: 'header\nrow' });
+    expect(await svc.getSubmissionCsv('s1')).toBe('header\nrow');
+    submissionsRepo.findOneBy.mockResolvedValueOnce({ id: 's2', outputPreview: null, targetId: 't-stripe', orgId: 'o1', periodStart: now, periodEnd: now });
+    expect(await svc.getSubmissionCsv('s2')).toBe('');
+    submissionsRepo.findOneBy.mockResolvedValueOnce({ id: 's3', outputPreview: null, targetId: 't-csv', orgId: 'o1', periodStart: now, periodEnd: now });
+    expect(await svc.getSubmissionCsv('s3')).toBe('SKU');
+
+    // replaySubmission
+    submissionsRepo.findOneBy.mockResolvedValueOnce(null);
+    await expect(svc.replaySubmission('missing')).rejects.toThrow('not found');
+    submissionsRepo.findOneBy
+      .mockResolvedValueOnce({ id: 's4', targetId: 't-stripe', orgId: 'o1', periodStart: now, periodEnd: now })
+      .mockResolvedValueOnce(null);
+    const replayed = await svc.replaySubmission('s4');
+    expect(replayed.status).toBe(BillingSubmissionStatusENUM.SUBMITTED);
   });
 });

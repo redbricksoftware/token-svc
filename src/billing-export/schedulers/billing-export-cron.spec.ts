@@ -133,4 +133,42 @@ describe('BillingExportCron — BILL-6 day clamp (unit)', () => {
     expect(result.orgsTriggered).toBe(1);
     expect(svc.enqueueIfMissing).toHaveBeenCalledTimes(1);
   });
+
+  it('skips when lease not acquired, skips zero-usage periods, isolates errors, and runs catch-up sweep', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2025-02-15T00:30:00.000Z'));
+
+    // Lease not acquired
+    const lost = makeDeps([makeOrg(15)]);
+    lost.redis.set.mockResolvedValueOnce(null);
+    expect(await new BillingExportCron(lost.redis as never, lost.orgRepo as never, lost.runRepo as never, lost.svc as never).run()).toEqual({ orgsTriggered: 0 });
+
+    // Zero usage skipped on main loop, then catch-up enqueues past-day org and swallows catch-up error
+    const deps = makeDeps([
+      { id: 'org-zero', billingExportDayOfMonth: 15, isActive: true },
+      { id: 'org-err', billingExportDayOfMonth: 15, isActive: true },
+      { id: 'org-past', billingExportDayOfMonth: 5, isActive: true },
+      { id: 'org-future', billingExportDayOfMonth: 25, isActive: true },
+    ]);
+    deps.runRepo.find.mockResolvedValue([]); // none have existing rows
+    deps.runRepo.manager.query.mockImplementation(async () => [{ present: false }]);
+    (deps.runRepo.manager as Record<string, unknown>).transaction = jest.fn(async (fn: (em: unknown) => Promise<unknown>) =>
+      fn({ query: jest.fn().mockResolvedValue([]) }),
+    );
+    deps.svc.enqueueIfMissing
+      .mockRejectedValueOnce(new Error('enqueue boom'))
+      .mockResolvedValue({ skipped: false });
+
+    const res = await new BillingExportCron(deps.redis as never, deps.orgRepo as never, deps.runRepo as never, deps.svc as never).run();
+    expect(res.orgsTriggered).toBe(0);
+
+    // Main loop error + catch-up success
+    deps.runRepo.manager.query.mockImplementation(async () => [{ present: true }]);
+    deps.svc.enqueueIfMissing.mockReset();
+    deps.svc.enqueueIfMissing
+      .mockRejectedValueOnce(new Error('org-zero boom'))
+      .mockResolvedValue({ skipped: false });
+    const res2 = await new BillingExportCron(deps.redis as never, deps.orgRepo as never, deps.runRepo as never, deps.svc as never).run();
+    expect(res2.orgsTriggered).toBe(1);
+  });
 });

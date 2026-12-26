@@ -135,4 +135,73 @@ describe('CreditGrantService.grantDetailed — insert signal (billingrecon-1-2)'
     // Not the {grant, inserted} envelope — the raw row, exactly as before.
     expect(grant).toEqual({ id: 'grant-new' });
   });
+
+  it('clawback replays idempotent retry, enforces available balance floor, and listForOrg paginates', async () => {
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    const qb = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([
+        { id: 'g1', createdAt: now },
+        { id: 'g2', createdAt: now },
+      ]),
+    };
+    const repo = {
+      query: jest.fn(),
+      findOneBy: jest.fn(),
+      findOneByOrFail: jest.fn().mockResolvedValue({ id: 'g-claw' }),
+      create: jest.fn((v: Partial<CreditGrant>) => v as CreditGrant),
+      save: jest.fn(async (v: CreditGrant) => ({ ...v, id: 'g-claw' })),
+      createQueryBuilder: jest.fn().mockReturnValue(qb),
+      manager: { transaction: jest.fn() },
+    };
+    const em = {
+      query: jest.fn(async (sql: string) => {
+        if (sql.includes('settled_until')) {
+          return [{
+            billing_period: 'MONTHLY',
+            prior_period: null,
+            prior_until: null,
+            terms_set_at: now,
+            settled_until: null,
+            metering: 'METERED',
+            changes: null,
+            limit_changes: null,
+            grants: [{ id: 'g0', source: CreditGrantSourceENUM.TOP_UP, amount: '50', drawn: '0', granted: now.getTime() * 1000, expires: null, key: null, trial: false }],
+          }];
+        }
+        if (sql.includes('WITH r AS')) return [{ spent: '0', held: '0' }];
+        return [];
+      }),
+      getRepository: () => repo,
+    };
+    repo.manager.transaction.mockImplementation((_iso: unknown, fn: (tx: unknown) => unknown) => fn(em));
+    const svc = new CreditGrantService(repo as unknown as Repository<CreditGrant>);
+
+    // Idempotent replay of existing clawback
+    repo.findOneBy.mockResolvedValueOnce({ id: 'existing-claw' });
+    const replay = await svc.grantDetailed({ orgId: ORG, source: CreditGrantSourceENUM.ADJUSTMENT, amountCredits: -100n, idempotencyKey: 'claw-1' });
+    expect(replay).toEqual({ grant: { id: 'existing-claw' }, inserted: false });
+
+    // Overdraw rejected
+    repo.findOneBy.mockResolvedValueOnce(null);
+    await expect(
+      svc.grantDetailed({ orgId: ORG, source: CreditGrantSourceENUM.ADJUSTMENT, amountCredits: -100n, idempotencyKey: 'claw-2' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    // Valid clawback within balance
+    repo.findOneBy.mockResolvedValueOnce(null);
+    const ok = await svc.grantDetailed({ orgId: ORG, source: CreditGrantSourceENUM.ADJUSTMENT, amountCredits: -20n });
+    expect(ok.inserted).toBe(true);
+
+    // listForOrg pagination & invalid cursors
+    const page = await svc.listForOrg(ORG, { limit: 1, cursor: `${now.toISOString()}|g0` });
+    expect(page.items).toHaveLength(1);
+    expect(page.nextCursor).toBe(`${now.toISOString()}|g1`);
+    await expect(svc.listForOrg(ORG, { cursor: 'bad' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.listForOrg(ORG, { cursor: 'bad-date|id' })).rejects.toBeInstanceOf(BadRequestException);
+  });
 });

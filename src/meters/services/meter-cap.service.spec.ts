@@ -195,4 +195,93 @@ describe('MeterCapService', () => {
     expect(res.usedMicro).toBe('5000000');
     expect(res.hardCapExceeded).toBe(true);
   });
+
+  it('covers CRUD, dimension filtering, SUM aggregation, threshold percents, and empty check', async () => {
+    const { BadRequestException, NotFoundException } = await import('@nestjs/common');
+    const capsRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOneBy: jest.fn(),
+      create: jest.fn((v: unknown) => v),
+      save: jest.fn(async (v: unknown) => ({ id: 'cap-new', ...(v as object) })),
+      delete: jest.fn().mockResolvedValueOnce({ affected: 1 }).mockResolvedValueOnce({ affected: 0 }),
+    };
+    const qb = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      getRawOne: jest.fn().mockResolvedValue({ val: '8000000' }),
+    };
+    const meters = {
+      getMeterBySlug: jest.fn().mockResolvedValue({ id: 'm-sum', slug: 'tokens', aggregation: MeterAggregationENUM.SUM }),
+    };
+    const svc = new MeterCapService(
+      capsRepo as unknown as Repository<OrgMeterCap>,
+      { createQueryBuilder: () => qb } as unknown as Repository<MeterEvent>,
+      meters as unknown as MetersService,
+    );
+
+    expect(await svc.listForOrg('org-1')).toEqual([]);
+    expect((await svc.check('org-1', 'tokens')).canProceed).toBe(true);
+
+    await expect(
+      svc.create('org-1', { meterSlug: 'tokens', window: MeterCapWindowENUM.MONTH, dimensionKey: 'team', softCap: '10' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      svc.create('org-1', { meterSlug: 'tokens', window: MeterCapWindowENUM.MONTH }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const created = await svc.create('org-1', {
+      meterSlug: 'tokens',
+      window: MeterCapWindowENUM.WEEK,
+      dimensionKey: 'team',
+      dimensionValue: 'core',
+      softCap: '10',
+      hardCap: '20',
+      thresholdPercents: [90, 50, 50, 0, 150],
+      enforceHardCap: true,
+    });
+    expect(created.thresholdPercents).toEqual([50, 90]);
+
+    capsRepo.findOneBy.mockResolvedValueOnce(null);
+    await expect(svc.update('org-1', 'missing', { isActive: false })).rejects.toBeInstanceOf(NotFoundException);
+
+    capsRepo.findOneBy.mockResolvedValueOnce({ id: 'c1', orgId: 'org-1' });
+    const updated = await svc.update('org-1', 'c1', { softCap: '5', hardCap: null, thresholdPercents: [80], enforceHardCap: false, isActive: false });
+    expect(updated.hardCapMicro).toBeNull();
+    expect(updated.softCapMicro).toBe(5_000_000n);
+
+    await svc.remove('org-1', 'c1');
+    await expect(svc.remove('org-1', 'missing')).rejects.toBeInstanceOf(NotFoundException);
+
+    // Dimension-filtered SUM evaluation with breached threshold percents
+    capsRepo.find.mockResolvedValueOnce([
+      {
+        id: 'cap-dim',
+        orgId: 'org-1',
+        meterSlug: 'tokens',
+        window: MeterCapWindowENUM.WEEK,
+        dimensionKey: 'team',
+        dimensionValue: 'core',
+        softCapMicro: 5_000_000n,
+        hardCapMicro: 10_000_000n,
+        thresholdPercents: [50, 80, 95],
+        isActive: true,
+      },
+      {
+        id: 'cap-subj',
+        orgId: 'org-1',
+        meterSlug: 'tokens',
+        window: MeterCapWindowENUM.WEEK,
+        dimensionKey: 'subjectId',
+        dimensionValue: 'u1',
+        softCapMicro: 5_000_000n,
+        hardCapMicro: null,
+        thresholdPercents: [],
+        isActive: true,
+      },
+    ]);
+    const evals = await svc.evaluateCapsForEvent('org-1', 'tokens', { dimensions: { team: 'core', subjectId: 'u1' } });
+    expect(evals).toHaveLength(2);
+    expect(evals[0].breachedThresholds).toEqual([50, 80]);
+  });
 });

@@ -100,4 +100,33 @@ describe('OrgOrAdminApiKeyGuard', () => {
     const { ctx } = makeCtx({ 'x-admin-key': 'org-key-used-as-admin' });
     await expect(guard.canActivate(ctx)).rejects.toThrow(new UnauthorizedException('Invalid admin key'));
   });
+
+  it('supports tok_admin_ / tok_ops_ bearer keys and rejects invalid ones', async () => {
+    const { service: ok } = makeApiKeys({ id: 'ak-1', scope: 'admin' });
+    const { ctx, req } = makeCtx({ authorization: 'Bearer tok_ops_secret123' });
+    expect(await new OrgOrAdminApiKeyGuard(ok).canActivate(ctx)).toBe(true);
+    expect(req.apiKey?.scope).toBe('admin');
+
+    const { service: bad } = makeApiKeys(null);
+    const { ctx: badCtx } = makeCtx({ authorization: 'Bearer tok_admin_bad' });
+    await expect(new OrgOrAdminApiKeyGuard(bad).canActivate(badCtx)).rejects.toThrow('Invalid admin key');
+  });
+
+  it('handles ai/mcp execution contexts', async () => {
+    const { service: apiKeys } = makeApiKeys(null);
+    const guard = new OrgOrAdminApiKeyGuard(apiKeys);
+    const okAi = {
+      getType: () => 'ai',
+      getArgs: () => [{}, { user: { scope: 'admin', apiKeyId: 'ak-1' } }],
+      getArgByIndex: (i: number) => (i === 1 ? { user: { scope: 'admin', apiKeyId: 'ak-1' } } : {}),
+    } as unknown as ExecutionContext;
+    expect(await guard.canActivate(okAi)).toBe(true);
+
+    const badAi = {
+      getType: () => 'ai',
+      getArgs: () => [{}, {}],
+      getArgByIndex: () => ({}),
+    } as unknown as ExecutionContext;
+    await expect(guard.canActivate(badAi)).rejects.toThrow(UnauthorizedException);
+  });
 });

@@ -95,5 +95,52 @@ describe('AiProposalService', () => {
 
     expect(await svc.cancelProposal(proposal.id, 'k1')).toEqual({ proposalId: proposal.id, status: 'cancelled' });
     await expect(svc.getProposal(proposal.id, 'k1')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(svc.cancelProposal(proposal.id, 'k1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('executes credit_rate_card and external handler actions and throws 404 when handler disabled', async () => {
+    const redis = makeRedis();
+    const creditRateCards = {
+      publish: jest.fn().mockResolvedValue({ published: true }),
+      retire: jest.fn().mockResolvedValue({ retired: true }),
+    } as unknown as CreditRateCardService;
+    const svc = new AiProposalService(redis as unknown as Redis, {} as CreditGrantService, creditRateCards);
+
+    // Unregistered external handlers throw 404
+    for (const [action, payload] of [
+      ['meter_cap_update', { orgId: 'o1', capId: 'c1', dto: {} }],
+      ['meter_event_void', { orgId: 'o1', eventId: 'e1', reason: 'dup' }],
+      ['billing_submission_replay', { submissionId: 's1' }],
+      ['meter_rate_card_publish', { rateCardId: 'mrc1' }],
+      ['meter_rate_card_retire', { rateCardId: 'mrc1' }],
+    ] as const) {
+      const p = await svc.createProposal({ action, targetOrgId: null, createdByApiKeyId: 'k1', summary: action, dryRunDiff: {}, payload });
+      await expect(svc.confirmProposal(p.id, 'k1')).rejects.toBeInstanceOf(NotFoundException);
+    }
+
+    // Credit rate card actions
+    const pub = await svc.createProposal({ action: 'credit_rate_card_publish', targetOrgId: null, createdByApiKeyId: 'k1', summary: 'pub', dryRunDiff: {}, payload: { rateCardId: 'rc1', expectedRevision: 2 } });
+    expect((await svc.confirmProposal(pub.id, 'k1')).result).toEqual({ published: true });
+    const ret = await svc.createProposal({ action: 'credit_rate_card_retire', targetOrgId: null, createdByApiKeyId: 'k1', summary: 'ret', dryRunDiff: {}, payload: { rateCardId: 'rc1' } });
+    expect((await svc.confirmProposal(ret.id, 'k1')).result).toEqual({ retired: true });
+
+    // Registered external handlers succeed
+    svc.registerExternalHandlers({
+      updateMeterCap: jest.fn().mockResolvedValue({ ok: 'cap' }),
+      voidMeterEvent: jest.fn().mockResolvedValue({ ok: 'void' }),
+      replayBillingSubmission: jest.fn().mockResolvedValue({ ok: 'replay' }),
+      publishMeterRateCard: jest.fn().mockResolvedValue({ ok: 'mpub' }),
+      retireMeterRateCard: jest.fn().mockResolvedValue({ ok: 'mret' }),
+    });
+    for (const [action, payload, expected] of [
+      ['meter_cap_update', { orgId: 'o1', capId: 'c1', dto: {} }, { ok: 'cap' }],
+      ['meter_event_void', { orgId: 'o1', eventId: 'e1', reason: 'dup' }, { ok: 'void' }],
+      ['billing_submission_replay', { submissionId: 's1' }, { ok: 'replay' }],
+      ['meter_rate_card_publish', { rateCardId: 'mrc1' }, { ok: 'mpub' }],
+      ['meter_rate_card_retire', { rateCardId: 'mrc1' }, { ok: 'mret' }],
+    ] as const) {
+      const p = await svc.createProposal({ action, targetOrgId: null, createdByApiKeyId: 'k1', summary: action, dryRunDiff: {}, payload });
+      expect((await svc.confirmProposal(p.id, 'k1')).result).toEqual(expected);
+    }
   });
 });

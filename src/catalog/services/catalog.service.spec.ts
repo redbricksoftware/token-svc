@@ -310,4 +310,66 @@ describe('CatalogService (unit)', () => {
       expect(getOne).toHaveBeenCalledTimes(1); // reached the price query, was not short-circuited by an inactive gate
     });
   });
+
+  describe('CatalogService list/lookup/capability helpers', () => {
+    it('lists llms, models by llm slug, all models with current prices, and price history', async () => {
+      const llm = { id: 'l1', slug: 'openai' } as Llm;
+      const model = { id: 'm1', llmId: 'l1', slug: 'gpt-4o', isActive: true, retiredAt: null } as Model;
+      const price = { id: 'p1', modelId: 'm1' } as ModelPrice;
+
+      llmRepo.find.mockResolvedValue([llm]);
+      expect((await svc.listLlms()).items).toEqual([llm]);
+
+      llmRepo.findOne.mockResolvedValueOnce(null);
+      expect((await svc.listModelsByLlmSlug('missing')).items).toEqual([]);
+
+      llmRepo.findOne.mockResolvedValueOnce(llm);
+      modelRepo.find.mockResolvedValueOnce([model]);
+      priceRepo.find.mockResolvedValueOnce([price]);
+      const byLlm = await svc.listModelsByLlmSlug('openai');
+      expect(byLlm.items[0].currentPrice).toBe(price);
+
+      modelRepo.find.mockResolvedValueOnce([]);
+      expect((await svc.listModels()).items).toEqual([]);
+
+      priceRepo.find.mockResolvedValueOnce([price]);
+      expect((await svc.listPriceHistory('m1')).items).toEqual([price]);
+    });
+
+    it('resolves capabilities and status and handles missing LLM/model errors', async () => {
+      const llm = { id: 'l1', slug: 'openai' } as Llm;
+      const model = {
+        id: 'm1',
+        slug: 'gpt-4o',
+        maxContextTokens: 128_000,
+        supportsToolCalling: true,
+        supportsStructuredOutput: true,
+        supportsStreaming: true,
+        supportsVision: false,
+        isActive: true,
+        retiredAt: null,
+      } as Model;
+
+      llmRepo.findOne.mockResolvedValueOnce(llm);
+      modelRepo.findOne.mockResolvedValueOnce(model);
+      expect(await svc.resolveModelCapabilities('openai', 'gpt-4o')).toMatchObject({
+        maxContextTokens: 128_000,
+        supportsVision: false,
+      });
+
+      llmRepo.findOne.mockResolvedValueOnce(llm);
+      modelRepo.findOne.mockResolvedValueOnce(model);
+      expect(await svc.resolveModelStatus('openai', 'gpt-4o')).toEqual({ isActive: true, retiredAt: null });
+
+      llmRepo.findOne.mockResolvedValueOnce(null);
+      await expect(svc.resolveModelCapabilities('bad', 'm')).rejects.toThrow("Unknown LLM 'bad'");
+
+      llmRepo.findOne.mockResolvedValueOnce(llm);
+      modelRepo.findOne.mockResolvedValueOnce(null);
+      await expect(svc.resolveModelStatus('openai', 'bad')).rejects.toThrow("Unknown model 'openai/bad'");
+
+      llmRepo.findOne.mockResolvedValueOnce(null);
+      await expect(svc.createModel('bad', 'm', 'M')).rejects.toThrow(NotFoundException);
+    });
+  });
 });

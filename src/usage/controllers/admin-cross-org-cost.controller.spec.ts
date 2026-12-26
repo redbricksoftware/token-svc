@@ -36,4 +36,13 @@ describe('AdminCrossOrgCostController', () => {
     await expect(ctrl.getSummary('not-a-date')).rejects.toBeInstanceOf(BadRequestException);
     expect(build).not.toHaveBeenCalled();
   });
+
+  it('validates positive integer limit and passes cursor through', async () => {
+    const { svc, build } = makeSvc();
+    const ctrl = new AdminCrossOrgCostController(svc);
+    await expect(ctrl.getSummary(undefined, '0')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(ctrl.getSummary(undefined, '1.5')).rejects.toBeInstanceOf(BadRequestException);
+    await ctrl.getSummary('2026-05-24T12:00:00.000Z', '50', 'cur-1');
+    expect(build).toHaveBeenCalledWith(new Date('2026-05-24T12:00:00.000Z'), 50, 'cur-1');
+  });
 });

@@ -86,6 +86,10 @@ describe('AdminApiKeysController — POST /v1/admin/api-keys (issue)', () => {
       id: record.id,
       name: record.name,
       keyPrefix: record.keyPrefix,
+      keyClass: record.keyClass,
+      scopeMode: record.scopeMode,
+      permissions: record.permissions,
+      expiresAt: null,
       createdAt: record.createdAt.toISOString(),
       plaintext: 'tok_admin_PLAINTEXT',
     });

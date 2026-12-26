@@ -273,4 +273,86 @@ describe('PlansService', () => {
       ).rejects.toThrow(BadRequestException);
     }
   });
+
+  it('covers listPlans, updatePlan, deletePlan history/success, getOrgPlan, unassignPlanFromOrg, and upsert branches', async () => {
+    const { NotFoundException } = await import('@nestjs/common');
+    plansRepo.find.mockResolvedValueOnce([{ id: 'p1' }]);
+    expect(await svc.listPlans()).toHaveLength(1);
+
+    plansRepo.findOneBy.mockResolvedValueOnce(null);
+    await expect(svc.getPlanById('missing')).rejects.toBeInstanceOf(NotFoundException);
+
+    plansRepo.findOneBy.mockResolvedValueOnce(null);
+    await expect(svc.getPlanBySlug('missing')).rejects.toBeInstanceOf(NotFoundException);
+
+    plansRepo.findOneBy.mockResolvedValueOnce({ id: 'p1', slug: 'pro' });
+    await expect(svc.createPlan({ slug: 'pro', name: 'Dup' })).rejects.toBeInstanceOf(ConflictException);
+
+    plansRepo.findOneBy.mockResolvedValueOnce({ id: 'p1', slug: 'pro', name: 'Old' });
+    const updated = await svc.updatePlan('p1', {
+      name: 'New',
+      description: 'desc',
+      isActive: false,
+      creditPolicyDefaults: { rolloverPercent: 5 },
+      feeDefaults: [],
+      meterCapDefaults: [],
+      entitlements: { ok: true },
+    });
+    expect(updated.name).toBe('New');
+
+    // deletePlan with historical assignments -> 409; clean -> delete
+    plansRepo.findOneBy.mockResolvedValueOnce({ id: 'p1' });
+    assignmentsRepo.count.mockResolvedValueOnce(0).mockResolvedValueOnce(3);
+    await expect(svc.deletePlan('p1')).rejects.toBeInstanceOf(ConflictException);
+
+    plansRepo.findOneBy.mockResolvedValueOnce({ id: 'p1' });
+    assignmentsRepo.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    await svc.deletePlan('p1');
+    expect(plansRepo.delete).toHaveBeenCalledWith({ id: 'p1' });
+
+    // getOrgPlan & unassignPlanFromOrg
+    orgRepo.findOneBy.mockResolvedValueOnce(null);
+    await expect(svc.getOrgPlan('missing')).rejects.toBeInstanceOf(NotFoundException);
+    orgRepo.findOneBy.mockResolvedValueOnce({ id: 'o1' });
+    assignmentsRepo.findOne.mockResolvedValueOnce(null);
+    expect(await svc.getOrgPlan('o1')).toBeNull();
+
+    orgRepo.findOneBy.mockResolvedValueOnce(null);
+    await expect(svc.unassignPlanFromOrg('missing')).rejects.toBeInstanceOf(NotFoundException);
+    orgRepo.findOneBy.mockResolvedValueOnce({ id: 'o1' });
+    await svc.unassignPlanFromOrg('o1');
+    expect(assignmentsRepo.update).toHaveBeenCalled();
+
+    // assignPlanToOrg error paths
+    orgRepo.findOneBy.mockResolvedValueOnce(null);
+    await expect(svc.assignPlanToOrg('missing', { planSlug: 'pro' })).rejects.toBeInstanceOf(NotFoundException);
+    orgRepo.findOneBy.mockResolvedValueOnce({ id: 'o1' });
+    await expect(svc.assignPlanToOrg('o1', {})).rejects.toBeInstanceOf(BadRequestException);
+    orgRepo.findOneBy.mockResolvedValueOnce({ id: 'o1' });
+    plansRepo.findOneBy.mockResolvedValueOnce({ id: 'p1', slug: 'old', isActive: false });
+    await expect(svc.assignPlanToOrg('o1', { planId: 'p1' })).rejects.toBeInstanceOf(BadRequestException);
+    orgRepo.findOneBy.mockResolvedValueOnce({ id: 'o1' });
+    plansRepo.findOneBy.mockResolvedValueOnce({ id: 'p1', slug: 'pro', isActive: true });
+    await expect(svc.assignPlanToOrg('o1', { planId: 'p1', effectiveFrom: 'not-a-date' })).rejects.toBeInstanceOf(BadRequestException);
+
+    // assignPlanToOrg with operational-only creditPolicyDefaults + existing fee/cap updates
+    orgRepo.findOneBy.mockResolvedValueOnce({ id: 'o1' });
+    plansRepo.findOneBy.mockResolvedValueOnce({
+      id: 'p2',
+      slug: 'ops',
+      isActive: true,
+      creditPolicyDefaults: { dailyCutoffCredits: '100', metered: true },
+      feeDefaults: [{ kind: ChargeKindENUM.BASE_FEE, cadence: ChargeCadenceENUM.MONTHLY, sku: 'f1', name: 'Fee', amountCents: '500', currency: 'EUR' }],
+      meterCapDefaults: [
+        { meterSlug: 'seats', window: MeterCapWindowENUM.MONTH, softCap: '10', hardCap: null, enforceHardCap: false },
+        { meterSlug: 'seats', window: MeterCapWindowENUM.MONTH, softCap: null, hardCap: null },
+      ],
+    });
+    meters.getMeterBySlug.mockResolvedValue({ id: 'm1', slug: 'seats' });
+    feesRepo.findOneBy.mockResolvedValueOnce({ id: 'fee-existing' });
+    capsRepo.findOne.mockResolvedValueOnce({ id: 'cap-existing' });
+    await svc.assignPlanToOrg('o1', { planId: 'p2' });
+    expect(creditPolicy.upsert).toHaveBeenCalled();
+    expect(creditPolicy.setMetering).toHaveBeenCalledWith('o1', true, 'plan_assignment', 'plan:ops');
+  });
 });

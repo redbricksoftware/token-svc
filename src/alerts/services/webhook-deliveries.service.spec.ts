@@ -165,4 +165,110 @@ describe('WebhookDeliveriesService', () => {
     orgRepo.findOne.mockResolvedValueOnce({ id: 'org-2', alertWebhookUrl: null, alertWebhookSecret: null });
     await expect(svc.sendTestWebhook('org-2')).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it('handles missing url, missing secret, tenantCrypto decryption, network error, replay 404s, and listForOrg pagination', async () => {
+    const deliveriesRepo = {
+      create: jestEsm.fn((v: Partial<WebhookDelivery>) => ({
+        id: 'del-err',
+        createdAt: new Date('2026-12-25T00:00:00.000Z'),
+        ...v,
+      })),
+      save: jestEsm.fn(async (v: WebhookDelivery) => v),
+      findOne: jestEsm.fn<() => Promise<unknown>>().mockResolvedValue(null),
+      createQueryBuilder: jestEsm.fn(),
+    };
+    const orgRepo = { findOne: jestEsm.fn<() => Promise<unknown>>().mockResolvedValue(null) };
+    const tenantCrypto = { decryptForOrg: jestEsm.fn(async () => 'decrypted-secret') };
+    const svc = new WebhookDeliveriesService(
+      deliveriesRepo as unknown as Repository<WebhookDelivery>,
+      orgRepo as unknown as Repository<Organization>,
+      tenantCrypto as never,
+    );
+
+    // Missing URL
+    await expect(
+      svc.deliverAndLog({
+        org: { id: 'o1', alertWebhookUrl: null } as Organization,
+        eventId: 'e1',
+        eventType: 'T',
+        payload: {},
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    // Missing secret with throwOnFailure=false returns FAILED row
+    const noSecret = await svc.deliverAndLog({
+      org: { id: 'o1', alertWebhookUrl: 'https://hooks.acme.test/a', alertWebhookSecret: null, alertWebhookSecretEnc: null } as Organization,
+      eventId: 'e2',
+      eventType: 'T',
+      payload: {},
+      throwOnFailure: false,
+      ignoreFilter: true,
+    });
+    expect(noSecret.status).toBe(WebhookDeliveryStatusENUM.FAILED);
+    expect(noSecret.errorMessage).toContain('missing');
+
+    // Missing secret with throwOnFailure=true throws
+    await expect(
+      svc.deliverAndLog({
+        org: { id: 'o1', alertWebhookUrl: 'https://hooks.acme.test/a', alertWebhookSecret: null } as Organization,
+        eventId: 'e3',
+        eventType: 'T',
+        payload: {},
+        ignoreFilter: true,
+      }),
+    ).rejects.toThrow('missing');
+
+    // tenantCrypto decrypt + fetchPinned rejection
+    mockFetchPinned.mockRejectedValueOnce(new Error('network down'));
+    const netFail = await svc.deliverAndLog({
+      org: {
+        id: 'o1',
+        alertWebhookUrl: 'https://hooks.acme.test/a',
+        alertWebhookSecret: null,
+        alertWebhookSecretEnc: Buffer.from('enc'),
+      } as Organization,
+      eventId: 'e4',
+      eventType: 'T',
+      payload: {},
+      ignoreFilter: true,
+      throwOnFailure: false,
+      attempt: 3,
+    });
+    expect(tenantCrypto.decryptForOrg).toHaveBeenCalledTimes(1);
+    expect(netFail.status).toBe(WebhookDeliveryStatusENUM.FAILED);
+    expect(netFail.attempts).toBe(3);
+    expect(netFail.errorMessage).toBe('network down');
+
+    // replay / sendTestWebhook 404s
+    await expect(svc.replay('o-missing', 'd1')).rejects.toThrow('Organization o-missing not found');
+    orgRepo.findOne.mockResolvedValueOnce({ id: 'o1' });
+    await expect(svc.replay('o1', 'd-missing')).rejects.toThrow('Webhook delivery d-missing not found');
+    orgRepo.findOne.mockResolvedValueOnce(null);
+    await expect(svc.sendTestWebhook('o-missing')).rejects.toThrow('Organization o-missing not found');
+
+    // listForOrg filtering, pagination, and cursor validation
+    const qb = {
+      where: jestEsm.fn().mockReturnThis(),
+      andWhere: jestEsm.fn().mockReturnThis(),
+      orderBy: jestEsm.fn().mockReturnThis(),
+      addOrderBy: jestEsm.fn().mockReturnThis(),
+      take: jestEsm.fn().mockReturnThis(),
+      getMany: jestEsm.fn<() => Promise<unknown[]>>().mockResolvedValue([
+        { id: 'd1', createdAt: new Date('2026-12-25T00:00:00.000Z') },
+        { id: 'd2', createdAt: new Date('2026-12-24T00:00:00.000Z') },
+      ]),
+    };
+    deliveriesRepo.createQueryBuilder.mockReturnValue(qb);
+    const page = await svc.listForOrg('o1', {
+      eventType: WebhookEventTypeENUM.WEBHOOK_TEST,
+      status: WebhookDeliveryStatusENUM.DELIVERED,
+      limit: 1,
+      cursor: '2026-12-26T00:00:00.000Z|prev',
+    });
+    expect(page.items).toHaveLength(1);
+    expect(page.nextCursor).toBe('2026-12-25T00:00:00.000Z|d1');
+
+    await expect(svc.listForOrg('o1', { cursor: 'no-pipe' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.listForOrg('o1', { cursor: 'bad-date|id' })).rejects.toBeInstanceOf(BadRequestException);
+  });
 });

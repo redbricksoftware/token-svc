@@ -163,4 +163,79 @@ describe('BillingDeliveryService — SSRF + signing', () => {
     expect(ids[2]).not.toBe(ids[0]);
     expect(sent[0]['X-TokenSvc-Signature-V2']).toMatch(/^sha256=[0-9a-f]{64}$/);
   });
+
+  it('handles missing run/org/webhook config, tenantCrypto decrypt, non-2xx, and null breakdownJson fallback', async () => {
+    const runRepo = makeRunRepo({ breakdownJson: null });
+    const orgRepo = makeOrgRepo();
+    const mail = makeMail();
+    const tenantCrypto = { decryptForOrg: jest.fn().mockResolvedValue('decrypted-billing-secret') };
+
+    runRepo.findOne.mockResolvedValueOnce(null);
+    await expect(new BillingDeliveryService(runRepo, orgRepo, makeSignedUrl(), mail).deliver(job)).rejects.toThrow('not found');
+
+    orgRepo.findOne.mockResolvedValueOnce(null);
+    await expect(new BillingDeliveryService(makeRunRepo(), orgRepo, makeSignedUrl(), mail).deliver(job)).rejects.toThrow('not found');
+
+    orgRepo.findOne.mockResolvedValueOnce({ id: 'org-1', billingWebhookUrl: null } as unknown as Organization);
+    await expect(new BillingDeliveryService(makeRunRepo(), orgRepo, makeSignedUrl(), mail).deliver(job)).rejects.toThrow('WEBHOOK_CONFIG_MISSING');
+
+    orgRepo.findOne.mockResolvedValueOnce({ id: 'org-1', billingWebhookUrl: 'https://hook.example.com', billingWebhookSecret: null, billingWebhookSecretEnc: null } as unknown as Organization);
+    await expect(new BillingDeliveryService(makeRunRepo(), orgRepo, makeSignedUrl(), mail).deliver(job)).rejects.toThrow('WEBHOOK_CONFIG_MISSING');
+
+    // tenantCrypto decrypt + null breakdownJson fallback
+    orgRepo.findOne.mockResolvedValueOnce({
+      id: 'org-1',
+      currency: 'USD',
+      billingWebhookUrl: 'https://hook.example.com',
+      billingWebhookSecret: null,
+      billingWebhookSecretEnc: Buffer.from('enc'),
+    } as unknown as Organization);
+    await new BillingDeliveryService(runRepo, orgRepo, makeSignedUrl(), mail, tenantCrypto as never).deliver(job, 2);
+    expect(tenantCrypto.decryptForOrg).toHaveBeenCalledTimes(1);
+    expect(runRepo.update).toHaveBeenCalledWith({ id: 'run-1' }, expect.objectContaining({ attempts: 2, status: 'delivered' }));
+
+    // non-2xx throws WEBHOOK_NON_2XX
+    fetchPinnedMock.mockImplementationOnce(async (_url, _init, consume) => consume({ status: 503, ok: false } as Response));
+    await expect(new BillingDeliveryService(makeRunRepo(), makeOrgRepo(), makeSignedUrl(), mail).deliver(job)).rejects.toThrow('WEBHOOK_NON_2XX');
+  });
+
+  it('recordFailure truncates long errors, guards already-marked rows, sends customer-safe summaries, and swallows mail errors', async () => {
+    const runRepo = makeRunRepo();
+    const orgRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 'org-1',
+        name: 'Acme\r\nInject',
+        emailRecipients: ['ops@acme.test', 'fin@acme.test'],
+      }),
+    } as unknown as jest.Mocked<Repository<Organization>>;
+    const mail = {
+      send: jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('ses down')),
+    } as unknown as MailService;
+    const svc = new BillingDeliveryService(runRepo, orgRepo, makeSignedUrl(), mail);
+
+    // Run missing
+    runRepo.findOne.mockResolvedValueOnce(null);
+    await svc.recordFailure(job, 10, 'err');
+    expect(mail.send).not.toHaveBeenCalled();
+
+    // Already updated (affected = 0)
+    runRepo.update.mockResolvedValueOnce({ affected: 0 } as never);
+    await svc.recordFailure(job, 10, 'err');
+    expect(mail.send).not.toHaveBeenCalled();
+
+    // Truncates long error & maps structured failure codes
+    const longDetail = 'x'.repeat(3000);
+    await svc.recordFailure(job, 10, `[WEBHOOK_CONFIG_MISSING] ${longDetail}`);
+    const savedErr = (runRepo.update.mock.calls[1][1] as { lastError: string }).lastError;
+    expect(savedErr).toContain('…[truncated]');
+    expect(mail.send).toHaveBeenCalledTimes(2);
+    expect((mail.send as jest.Mock).mock.calls[0][0].body).toContain('not fully configured');
+
+    await svc.recordFailure(job, 10, '[HASH_INTEGRITY] mismatch');
+    await svc.recordFailure(job, 10, '[WEBHOOK_NON_2XX] 500');
+    await svc.recordFailure(job, 10, 'raw internal error');
+    expect((mail.send as jest.Mock).mock.calls[2][0].body).toContain('consistency check');
+    expect((mail.send as jest.Mock).mock.calls[4][0].body).toContain('did not return a success response');
+    expect((mail.send as jest.Mock).mock.calls[6][0].body).toContain('internal or connectivity issue');
+  });
 });
