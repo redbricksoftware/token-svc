@@ -264,7 +264,8 @@ export class ApiKeyService {
    * null when there are no further pages (AUTH-7).
    */
   async listByScope(scope: 'admin' | 'org', opts?: { limit?: number; cursor?: string }): Promise<PageResult<ApiKey>> {
-    const limit = opts?.limit ?? DEFAULT_PAGE_SIZE;
+    const rawLimit = opts?.limit ?? DEFAULT_PAGE_SIZE;
+    const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : DEFAULT_PAGE_SIZE, 1), 200);
     const qb = this.repo.createQueryBuilder('k').where('k.scope = :scope', { scope });
     if (opts?.cursor) {
       const decoded = decodeCursor<ApiKeyListCursorPayload>(opts.cursor);

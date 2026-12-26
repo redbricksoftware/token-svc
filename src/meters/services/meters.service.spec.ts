@@ -107,6 +107,19 @@ describe('MetersService', () => {
       svc.createRateCard('m1', { version: '1.0', pricingModel: PricingModelENUM.GRADUATED, tiers: [] }),
     ).rejects.toBeInstanceOf(BadRequestException);
 
+    await expect(
+      svc.createRateCard('m1', { version: '1.0', pricingModel: PricingModelENUM.PER_UNIT, unitPriceMicroCents: '-1' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      svc.createRateCard('m1', { version: '1.0', pricingModel: PricingModelENUM.PER_UNIT, minimumChargeCents: '-5' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      svc.createRateCard('m1', { version: '1.0', pricingModel: PricingModelENUM.PER_UNIT, maximumChargeCents: '-1' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      svc.createRateCard('m1', { version: '1.0', pricingModel: PricingModelENUM.PACKAGE, packageSizeMicro: '0' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
     rateCardsRepo.findOne.mockResolvedValueOnce(makeCard());
     const published = await svc.publishRateCard('rc1');
     expect(published.status).toBe(MeterRateCardStatusENUM.PUBLISHED);

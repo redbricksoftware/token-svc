@@ -93,8 +93,22 @@ export class MetersService {
       dto.minimumChargeCents != null && dto.minimumChargeCents !== '' ? BigInt(dto.minimumChargeCents) : null;
     const maximumChargeCents =
       dto.maximumChargeCents != null && dto.maximumChargeCents !== '' ? BigInt(dto.maximumChargeCents) : null;
+    if (minimumChargeCents !== null && minimumChargeCents < 0n) {
+      throw new BadRequestException('minimumChargeCents must be non-negative');
+    }
+    if (maximumChargeCents !== null && maximumChargeCents < 0n) {
+      throw new BadRequestException('maximumChargeCents must be non-negative');
+    }
     if (minimumChargeCents !== null && maximumChargeCents !== null && minimumChargeCents > maximumChargeCents) {
       throw new BadRequestException('minimumChargeCents cannot exceed maximumChargeCents');
+    }
+    const unitPriceMicroCents = dto.unitPriceMicroCents ? BigInt(dto.unitPriceMicroCents) : 0n;
+    if (unitPriceMicroCents < 0n) {
+      throw new BadRequestException('unitPriceMicroCents must be non-negative');
+    }
+    const packageSizeMicro = dto.packageSizeMicro ? BigInt(dto.packageSizeMicro) : null;
+    if (packageSizeMicro !== null && packageSizeMicro <= 0n) {
+      throw new BadRequestException('packageSizeMicro must be positive');
     }
 
     const card = this.rateCardsRepo.create({
@@ -104,8 +118,8 @@ export class MetersService {
       status: MeterRateCardStatusENUM.DRAFT,
       pricingModel: dto.pricingModel,
       currency: dto.currency ?? 'USD',
-      unitPriceMicroCents: dto.unitPriceMicroCents ? BigInt(dto.unitPriceMicroCents) : 0n,
-      packageSizeMicro: dto.packageSizeMicro ? BigInt(dto.packageSizeMicro) : null,
+      unitPriceMicroCents,
+      packageSizeMicro,
       includedQuantityMicro,
       minimumChargeCents,
       maximumChargeCents,

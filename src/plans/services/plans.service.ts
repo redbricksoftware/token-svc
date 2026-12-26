@@ -29,13 +29,18 @@ import { OrgPlanAssignment } from '../entities/org-plan-assignment.entity.js';
 import { Plan } from '../entities/plan.entity.js';
 import { validateFeatureValue } from './feature-definitions.service.js';
 
+const UNSAFE_ENTITLEMENT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function validateEntitlementsMap(
   raw: Record<string, unknown> | undefined,
   field: string,
 ): Record<string, FeatureEntitlementValue> {
   if (!raw) return {};
-  const out: Record<string, FeatureEntitlementValue> = {};
+  const out: Record<string, FeatureEntitlementValue> = Object.create(null) as Record<string, FeatureEntitlementValue>;
   for (const [k, v] of Object.entries(raw)) {
+    if (UNSAFE_ENTITLEMENT_KEYS.has(k)) {
+      throw new BadRequestException(`${field}.${k} is not an allowed entitlement key`);
+    }
     if (Array.isArray(v)) {
       if (!v.every((item) => typeof item === 'string')) {
         throw new BadRequestException(`${field}.${k} must be a boolean, finite number, string, or array of strings`);

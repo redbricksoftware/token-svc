@@ -259,4 +259,18 @@ describe('PlansService', () => {
       regions: ['us-east', 'eu-west'],
     });
   });
+
+  it('rejects prototype-polluting entitlement keys (__proto__, constructor, prototype)', async () => {
+    plansRepo.findOneBy.mockResolvedValue(null);
+    for (const badKey of ['__proto__', 'constructor', 'prototype']) {
+      const entitlements = JSON.parse(`{"${badKey}": true}`) as Record<string, boolean>;
+      await expect(
+        svc.createPlan({
+          slug: `bad-${badKey}`,
+          name: 'Bad Key',
+          entitlements,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    }
+  });
 });

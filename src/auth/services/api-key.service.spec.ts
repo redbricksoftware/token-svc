@@ -630,4 +630,14 @@ describe('ApiKeyService.listByScope — composite (createdAt, id) keyset paginat
       cId: keyA.id,
     });
   });
+
+  it('clamps listByScope limit to 1..200', async () => {
+    const { repo: r1, queryBuilder: qb1 } = makeRepo(0, [], { queryBuilderRows: [] });
+    await new ApiKeyService(r1).listByScope('org', { limit: 0 });
+    expect(qb1.qb.take).toHaveBeenCalledWith(2);
+
+    const { repo: r2, queryBuilder: qb2 } = makeRepo(0, [], { queryBuilderRows: [] });
+    await new ApiKeyService(r2).listByScope('org', { limit: 5000 });
+    expect(qb2.qb.take).toHaveBeenCalledWith(201);
+  });
 });
