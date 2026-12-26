@@ -692,7 +692,6 @@ export class CreditReservationService {
     const rows: Array<{ used: string }> = await em.query(
       `SELECT (
            (SELECT COALESCE(SUM(credits_charged_micro), 0) FROM usage_events WHERE org_id = $1 AND occurred_at >= $2 AND occurred_at < $3)
-         + (SELECT COALESCE(SUM(credits_charged_micro), 0) FROM flow_compute_events WHERE org_id = $1 AND occurred_at >= $2 AND occurred_at < $3)
          + (SELECT COALESCE(SUM(amount_credits_micro), 0) FROM credit_reservations WHERE org_id = $1 AND status = 'held' AND created_at >= $2 AND created_at < $3)
        )::text AS used`,
       [orgId, start, end],

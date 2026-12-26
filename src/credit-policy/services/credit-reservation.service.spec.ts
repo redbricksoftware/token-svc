@@ -742,4 +742,16 @@ describe('CreditReservationService.reserve — velocity caps', () => {
     expect(res.spentCredits).toBe(10n);
     expect(res.remainingCredits).toBe(990n);
   });
+
+  it('velocity window SQL queries usage_events and credit_reservations without referencing flow_compute_events', async () => {
+    const { svc, query } = makeReserveSvc({ policy: { dailyCutoffCredits: 1000n }, usage: { period: '1000000' } });
+    await svc.reserve('org-1', '1000000', at);
+    const usedSql = query.mock.calls
+      .map(([sql]) => String(sql))
+      .find((sql) => sql.includes('AS used'));
+    expect(usedSql).toBeDefined();
+    expect(usedSql).toContain('usage_events');
+    expect(usedSql).toContain('credit_reservations');
+    expect(usedSql).not.toContain('flow_compute_events');
+  });
 });
