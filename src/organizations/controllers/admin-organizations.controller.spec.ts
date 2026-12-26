@@ -11,6 +11,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { Response } from 'express';
 import { AdminOrganizationsController } from './admin-organizations.controller.js';
+import { OrgBillingModeENUM, OrgCreditPoolModeENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { Organization } from '../entities/organization.entity.js';
 import type { Llm } from '../../catalog/entities/llm.entity.js';
 import type { Model } from '../../catalog/entities/model.entity.js';
@@ -60,12 +61,24 @@ function makeUsageEventOrg(overrides: Partial<Organization> = {}): Organization 
     emailRecipients: [],
     alertWebhookUrl: null,
     alertWebhookSecret: null,
+    alertWebhookSecretEnc: null,
     alertEventFilter: null,
     billingWebhookUrl: null,
     billingWebhookSecret: null,
+    billingWebhookSecretEnc: null,
     billingExportDayOfMonth: 1,
     currency: 'USD',
     isActive: true,
+    parentOrgId: null,
+    rootOrgId: ORG_ID,
+    depth: 0,
+    billingMode: OrgBillingModeENUM.INDEPENDENT,
+    billingOrgId: ORG_ID,
+    creditPoolMode: OrgCreditPoolModeENUM.ISOLATED,
+    creditPoolOrgId: ORG_ID,
+    erpEntityCode: null,
+    costCenterCode: null,
+    externalBillingId: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
@@ -76,6 +89,7 @@ function makeUsageEvent(overrides: Partial<UsageEvent> = {}): UsageEvent {
   return {
     id: 'evt-1',
     orgId: ORG_ID,
+    billingOrgId: ORG_ID,
     occurredAt: new Date('2026-06-10T00:00:00.000Z'),
     admittedAt: null,
     costMicroCents: null,

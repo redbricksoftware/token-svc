@@ -41,7 +41,7 @@ export class MeterAggregationService {
         const raw = await this.eventsRepo
           .createQueryBuilder('e')
           .select('COALESCE(SUM(e.quantity_micro), 0)', 'val')
-          .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+          .where('e.billing_org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
           .andWhere('e.billable = true AND e.occurred_at >= :from AND e.occurred_at < :to', { from, to })
           .getRawOne<{ val: string }>();
         return BigInt(raw?.val ?? '0');
@@ -49,7 +49,7 @@ export class MeterAggregationService {
       case MeterAggregationENUM.COUNT: {
         const count = await this.eventsRepo
           .createQueryBuilder('e')
-          .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+          .where('e.billing_org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
           .andWhere('e.billable = true AND e.occurred_at >= :from AND e.occurred_at < :to', { from, to })
           .getCount();
         return BigInt(count) * MICRO_UNITS_PER_UNIT;
@@ -58,7 +58,7 @@ export class MeterAggregationService {
         const raw = await this.eventsRepo
           .createQueryBuilder('e')
           .select('COUNT(DISTINCT e.subject_id)', 'val')
-          .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+          .where('e.billing_org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
           .andWhere('e.billable = true AND e.subject_id IS NOT NULL AND e.occurred_at >= :from AND e.occurred_at < :to', { from, to })
           .getRawOne<{ val: string }>();
         return BigInt(raw?.val ?? '0') * MICRO_UNITS_PER_UNIT;
@@ -67,7 +67,7 @@ export class MeterAggregationService {
         const raw = await this.eventsRepo
           .createQueryBuilder('e')
           .select('COALESCE(MAX(e.quantity_micro), 0)', 'val')
-          .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+          .where('e.billing_org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
           .andWhere('e.billable = true AND e.occurred_at >= :from AND e.occurred_at < :to', { from, to })
           .getRawOne<{ val: string }>();
         return BigInt(raw?.val ?? '0');
@@ -75,7 +75,7 @@ export class MeterAggregationService {
       case MeterAggregationENUM.LAST: {
         const latest = await this.eventsRepo
           .createQueryBuilder('e')
-          .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+          .where('e.billing_org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
           .andWhere('e.billable = true AND e.occurred_at >= :from AND e.occurred_at < :to', { from, to })
           .orderBy('e.occurred_at', 'DESC')
           .addOrderBy('e.created_at', 'DESC')
@@ -87,14 +87,14 @@ export class MeterAggregationService {
         if (totalWindowMs <= 0n) return 0n;
         const prior = await this.eventsRepo
           .createQueryBuilder('e')
-          .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+          .where('e.billing_org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
           .andWhere('e.billable = true AND e.occurred_at < :from', { from })
           .orderBy('e.occurred_at', 'DESC')
           .addOrderBy('e.created_at', 'DESC')
           .getOne();
         const events = await this.eventsRepo
           .createQueryBuilder('e')
-          .where('e.org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
+          .where('e.billing_org_id = :orgId AND e.meter_id = :meterId', { orgId, meterId: meter.id })
           .andWhere('e.billable = true AND e.occurred_at >= :from AND e.occurred_at < :to', { from, to })
           .orderBy('e.occurred_at', 'ASC')
           .addOrderBy('e.created_at', 'ASC')
@@ -138,7 +138,7 @@ export class MeterAggregationService {
        FROM usage_events u
        LEFT JOIN models m ON m.id = u.model_id
        LEFT JOIN llms l ON l.id = m.llm_id
-       WHERE u.org_id = $1 AND u.billable = true AND u.occurred_at >= $2 AND u.occurred_at < $3
+       WHERE u.billing_org_id = $1 AND u.billable = true AND u.occurred_at >= $2 AND u.occurred_at < $3
        GROUP BY 1, 2
        ORDER BY 1 ASC, 2 ASC`,
       [orgId, from, to],

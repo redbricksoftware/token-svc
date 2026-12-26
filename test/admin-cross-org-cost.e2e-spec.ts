@@ -7,6 +7,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { Server } from 'node:http';
 import { DataSource } from 'typeorm';
+import { runAsAdmin } from '../src/db/rls/rls-context.js';
 import { AppModule } from '../src/app.module.js';
 import { GlobalExceptionFilter } from '../src/exception.filter.js';
 import { ensureCleanDb } from './helpers/ensureCleanDb.js';
@@ -44,10 +45,22 @@ describe('GET /v1/admin/cost/cross-org-summary (e2e)', () => {
   const HOUR_MS = 60 * 60 * 1000;
 
   async function seedOrg(id: string, name: string): Promise<void> {
-    await ds.query(`INSERT INTO organizations (id, name, is_active, created_at, updated_at) VALUES ($1, $2, true, now(), now())`, [id, name]);
+    await runAsAdmin(() =>
+      ds.query(
+        `INSERT INTO organizations (id, name, root_org_id, billing_org_id, credit_pool_org_id, is_active, created_at, updated_at)
+         VALUES ($1, $2, $1, $1, $1, true, now(), now())`,
+        [id, name],
+      ),
+    );
   }
   async function seedEvent(orgId: string, occurredAt: Date, costCents: number): Promise<void> {
-    await ds.query(`INSERT INTO usage_events (org_id, occurred_at, name, model_id, model_price_id, cost_cents) VALUES ($1, $2, 'e2e', $3, $4, $5)`, [orgId, occurredAt, price.modelId, price.modelPriceId, costCents]);
+    await runAsAdmin(() =>
+      ds.query(
+        `INSERT INTO usage_events (org_id, billing_org_id, occurred_at, name, model_id, model_price_id, cost_cents)
+         VALUES ($1, $1, $2, 'e2e', $3, $4, $5)`,
+        [orgId, occurredAt, price.modelId, price.modelPriceId, costCents],
+      ),
+    );
   }
 
   const orgA = '00000000-0000-0000-0000-00000000000a';
@@ -64,7 +77,7 @@ describe('GET /v1/admin/cost/cross-org-summary (e2e)', () => {
 
     ds = app.get(DataSource);
     adminKey = await seedAdminApiKey();
-    price = await seedModelPrice(ds);
+    price = await runAsAdmin(() => seedModelPrice(ds));
     await seedOrg(orgA, 'Org A');
     await seedOrg(orgB, 'Org B');
 

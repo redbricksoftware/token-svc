@@ -25,6 +25,7 @@ import { NestFactory } from '@nestjs/core';
 import * as http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { DataSource } from 'typeorm';
+import { runAsAdmin } from '../../src/db/rls/rls-context.js';
 import { AppModule } from '../../src/app.module.js';
 import { GlobalExceptionFilter } from '../../src/exception.filter.js';
 import { verifyWebhookSignature } from '../../src/shared/network/index.js';
@@ -143,7 +144,7 @@ describe('Token-svc billing export (e2e)', () => {
 
     // Seeded model_prices use `now()` for effective_from. Push them back so
     // historical (last-month) usage events resolve a price.
-    await ds.query(`UPDATE model_prices SET effective_from = '2020-01-01' WHERE effective_to IS NULL`);
+    await runAsAdmin(() => ds.query(`UPDATE model_prices SET effective_from = '2020-01-01' WHERE effective_to IS NULL`));
 
     // 1. Create the test org with a billing webhook pointing at our listener.
     let res = await server
@@ -195,12 +196,14 @@ describe('Token-svc billing export (e2e)', () => {
     const eventDays = [2, 8, 14, 20, 26];
     for (let i = 0; i < eventCosts.length; i++) {
       const occurredAt = new Date(Date.UTC(lastMonth.getUTCFullYear(), lastMonth.getUTCMonth(), eventDays[i])).toISOString();
-      await ds.query(
-        `INSERT INTO usage_events
-           (org_id, occurred_at, name, model_id, model_price_id,
-            input_tokens, output_tokens, cost_cents)
-         VALUES ($1, $2, $3, $4, $5, 100, 200, $6)`,
-        [orgId, occurredAt, `evt-${i}`, modelId, priceId, eventCosts[i]],
+      await runAsAdmin(() =>
+        ds.query(
+          `INSERT INTO usage_events
+             (org_id, billing_org_id, occurred_at, name, model_id, model_price_id,
+              input_tokens, output_tokens, cost_cents)
+           VALUES ($1, $1, $2, $3, $4, $5, 100, 200, $6)`,
+          [orgId, occurredAt, `evt-${i}`, modelId, priceId, eventCosts[i]],
+        ),
       );
     }
     const expectedTotal = eventCosts.reduce((a, b) => a + b, 0).toString();
@@ -262,10 +265,12 @@ describe('Token-svc billing export (e2e)', () => {
     // 9. billing_export_runs row recorded as delivered (poll: deliver-billing
     //    job may finish a tick after the webhook POST returns).
     const rows = await waitFor(async () => {
-      const r = await ds.query<ExportRunRow[]>(
-        `SELECT status, delivered_at, payload_hash
-           FROM billing_export_runs WHERE id = $1`,
-        [exportRunId],
+      const r = await runAsAdmin(() =>
+        ds.query<ExportRunRow[]>(
+          `SELECT status, delivered_at, payload_hash
+             FROM billing_export_runs WHERE id = $1`,
+          [exportRunId],
+        ),
       );
       return r.length > 0 && r[0].status === 'delivered' ? r : null;
     }, 10_000);

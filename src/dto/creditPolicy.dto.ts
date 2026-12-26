@@ -4,8 +4,7 @@ import type {
 } from '@redbricksoftware/token-svc-sdk/types';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsArray, IsEnum, IsInt, IsNumberString, IsOptional, Max, Min, ValidateIf } from 'class-validator';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { BillingModeENUM, CreditBillingPeriodENUM, CreditOutagePolicyENUM } from '@redbricksoftware/token-svc-sdk/types';
 
 /**
  * GET response for an org's effective credit policy (`CreditPolicyService.getForOrg` —
@@ -32,6 +31,8 @@ export class CreditPolicyDTO implements SdkCreditPolicyDTO {
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Reason supplied on the most recent metering status change.' }) meteringReason?: string | null;
   @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true, description: 'Timestamp of the most recent metering status change.' }) meteringChangedAt?: string | null;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Actor / API key id recorded on the most recent metering status change.' }) meteringChangedBy?: string | null;
+  @ApiPropertyOptional({ enum: CreditOutagePolicyENUM, description: 'Recommended SDK outage fallback policy.' }) outagePolicy?: CreditOutagePolicyENUM;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Degraded-mode micro-credit cap for FAIL_OPEN_CAPPED.' }) degradedCapCreditsMicro?: string | null;
 }
 
 /**
@@ -65,4 +66,6 @@ export class UpdateCreditPolicyDTO implements SdkUpdateCreditPolicyDTO {
   @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsNumberString({ no_symbols: true }) weeklyCutoffCredits?: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsNumberString({ no_symbols: true }) dailyWarningCredits?: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsNumberString({ no_symbols: true }) weeklyWarningCredits?: string | null;
+  @ApiPropertyOptional({ enum: CreditOutagePolicyENUM }) @OmittableNotNull() @IsEnum(CreditOutagePolicyENUM) outagePolicy?: CreditOutagePolicyENUM;
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsNumberString({ no_symbols: true }) degradedCapCreditsMicro?: string | null;
 }

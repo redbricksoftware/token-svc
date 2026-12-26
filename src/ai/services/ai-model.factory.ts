@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, OnModuleDestroy, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { runAsAdmin } from '../../db/rls/rls-context.js';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -57,7 +58,7 @@ export class AiModelFactory implements OnModuleDestroy {
       };
     }
 
-    const cfg = await this.settings.getResolved();
+    const cfg = await runAsAdmin(() => this.settings.getResolved());
     if (!cfg.enabled || !cfg.configured || !cfg.provider || !cfg.model) {
       throw new ServiceUnavailableException({
         code: 'AI_NOT_CONFIGURED',

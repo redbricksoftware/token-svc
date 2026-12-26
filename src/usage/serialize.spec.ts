@@ -1,3 +1,4 @@
+import { OrgBillingModeENUM, OrgCreditPoolModeENUM } from '@redbricksoftware/token-svc-sdk/types';
 import type { Llm } from '../catalog/entities/llm.entity.js';
 import type { Model } from '../catalog/entities/model.entity.js';
 import type { Organization } from '../organizations/entities/organization.entity.js';
@@ -35,12 +36,24 @@ function makeOrganization(overrides: Partial<Organization> = {}): Organization {
     emailRecipients: [],
     alertWebhookUrl: null,
     alertWebhookSecret: null,
+    alertWebhookSecretEnc: null,
     alertEventFilter: null,
     billingWebhookUrl: null,
     billingWebhookSecret: null,
+    billingWebhookSecretEnc: null,
     billingExportDayOfMonth: 1,
     currency: 'USD',
     isActive: true,
+    parentOrgId: null,
+    rootOrgId: 'org-1',
+    depth: 0,
+    billingMode: OrgBillingModeENUM.INDEPENDENT,
+    billingOrgId: 'org-1',
+    creditPoolMode: OrgCreditPoolModeENUM.ISOLATED,
+    creditPoolOrgId: 'org-1',
+    erpEntityCode: null,
+    costCenterCode: null,
+    externalBillingId: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
@@ -51,6 +64,7 @@ function makeEvent(overrides: Partial<UsageEvent> = {}): UsageEvent {
   return {
     id: 'evt-1',
     orgId: 'org-1',
+    billingOrgId: 'org-1',
     occurredAt: new Date('2026-06-10T00:00:00.000Z'),
     admittedAt: null,
     costMicroCents: null,

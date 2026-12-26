@@ -23,27 +23,45 @@ export class OrgOrAdminApiKeyGuard implements CanActivate {
       const record = await this.apiKeys.verify(adminKey);
       if (!record || record.scope !== 'admin') throw new UnauthorizedException('Invalid admin key');
       req.apiKeyId = record.id;
-      req.apiKey = { id: record.id, scope: record.scope };
+      req.apiKey = {
+        id: record.id,
+        scope: record.scope,
+        keyClass: record.keyClass,
+        scopeMode: record.scopeMode,
+        permissions: record.permissions,
+      };
       return true;
     }
 
     const header = req.header('authorization') ?? '';
-    const adminBearerMatch = /^Bearer\s+(tok_admin_\S+)$/.exec(header);
+    const adminBearerMatch = /^Bearer\s+((?:tok_admin_|tok_ops_)\S+)$/.exec(header);
     if (adminBearerMatch) {
       const record = await this.apiKeys.verify(adminBearerMatch[1]);
       if (!record || record.scope !== 'admin') throw new UnauthorizedException('Invalid admin key');
       req.apiKeyId = record.id;
-      req.apiKey = { id: record.id, scope: record.scope };
+      req.apiKey = {
+        id: record.id,
+        scope: record.scope,
+        keyClass: record.keyClass,
+        scopeMode: record.scopeMode,
+        permissions: record.permissions,
+      };
       return true;
     }
 
-    const match = /^Bearer\s+(tok_live_\S+)$/.exec(header);
+    const match = /^Bearer\s+((?:tok_live_|tok_orgadmin_)\S+)$/.exec(header);
     if (match) {
       const record = await this.apiKeys.verify(match[1]);
       if (!record || record.scope !== 'org' || !record.orgId) throw new UnauthorizedException('Invalid API key');
       req.orgId = record.orgId;
       req.apiKeyId = record.id;
-      req.apiKey = { id: record.id, scope: record.scope };
+      req.apiKey = {
+        id: record.id,
+        scope: record.scope,
+        keyClass: record.keyClass,
+        scopeMode: record.scopeMode,
+        permissions: record.permissions,
+      };
       return true;
     }
 

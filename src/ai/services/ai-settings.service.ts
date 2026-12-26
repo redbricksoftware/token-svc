@@ -7,7 +7,8 @@ import { resolveAndValidatePinnedTarget, SsrfPolicyError } from '../../shared/fe
 import { aiConfig, isAiProvider, type AiProvider } from '../config/ai.config.js';
 import { decryptAiKey, encryptAiKeyForStorage, hasValidAiEncryptionKey, isEncryptedAiKey } from '../crypto/ai-key-crypto.js';
 import type { AiSettingsDTO, AiStatusDTO, UpdateAiSettingsDTO } from '../dto/ai.dto.js';
-import { AI_SETTINGS_SINGLETON_ID, AiSettings } from '../entities/ai-settings.entity.js';
+import { AiSettings, AI_SETTINGS_SINGLETON_ID } from '../entities/ai-settings.entity.js';
+import { runAsAdmin } from '../../db/rls/rls-context.js';
 
 export interface ResolvedAiConfig {
   enabled: boolean;
@@ -57,7 +58,7 @@ export class AiSettingsService {
   }
 
   async getPublicStatus(): Promise<AiStatusDTO> {
-    const resolved = await this.getResolved();
+    const resolved = await runAsAdmin(() => this.getResolved());
     return {
       enabled: resolved.enabled && resolved.configured,
       configured: resolved.configured,

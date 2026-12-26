@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { runAsAdmin } from '../../db/rls/rls-context.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Redis } from 'ioredis';
 import { Repository } from 'typeorm';
@@ -79,19 +80,20 @@ export class CreditReconcilerService {
     let corrected = 0;
     let pending: ParsedEntry[] = [];
 
-    const stream = this.redis.scanStream({ match: 'crspent:*', count: 500 });
-    for await (const keysBatch of stream) {
-      const keys = keysBatch as string[];
-      if (keys.length === 0) continue;
-      const values = await this.redis.mget(keys);
+    await runAsAdmin(async () => {
+      const stream = this.redis.scanStream({ match: 'crspent:*', count: 500 });
+      for await (const keysBatch of stream) {
+        const keys = keysBatch as string[];
+        if (keys.length === 0) continue;
+        const values = await this.redis.mget(keys);
 
-      for (let i = 0; i < keys.length; i++) {
-        scanned++;
-        const parsed = parseCreditKey(keys[i]);
-        if (!parsed) continue;
-        const cachedRaw = values[i] ?? null;
-        const cached = cachedRaw == null ? 0n : BigInt(cachedRaw);
-        pending.push({ parsed, cached, cachedRaw });
+        for (let i = 0; i < keys.length; i++) {
+          scanned++;
+          const parsed = parseCreditKey(keys[i]);
+          if (!parsed) continue;
+          const cachedRaw = values[i] ?? null;
+          const cached = cachedRaw == null ? 0n : BigInt(cachedRaw);
+          pending.push({ parsed, cached, cachedRaw });
 
         if (pending.length >= BATCH_SIZE) {
           corrected += await this.processBatch(pending);
@@ -100,9 +102,10 @@ export class CreditReconcilerService {
       }
     }
 
-    if (pending.length > 0) {
-      corrected += await this.processBatch(pending);
-    }
+      if (pending.length > 0) {
+        corrected += await this.processBatch(pending);
+      }
+    });
 
     return { scanned, corrected };
   }

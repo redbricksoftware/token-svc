@@ -3,15 +3,20 @@ import { ApiOperation, ApiQuery, ApiResponse, ApiSecurity, ApiTags } from '@nest
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
+import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { ApiKeyService } from '../../auth/services/api-key.service.js';
+import { Optional } from '@nestjs/common';
 import { CreateOrgDto } from '../dto/create-org.dto.js';
+import { ReparentOrgDto } from '../dto/reparent-org.dto.js';
 import { UpdateOrgDto } from '../dto/update-org.dto.js';
 import { IssueKeyDto } from '../dto/issue-key.dto.js';
 import { UpdateWebhooksDto } from '../dto/update-webhooks.dto.js';
 import { ApiKey } from '../../auth/entities/api-key.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 import { OrganizationsService } from '../services/organizations.service.js';
+import { OrgHierarchyService } from '../services/org-hierarchy.service.js';
 import { UsageService } from '../../usage/services/usage.service.js';
 import { serializeUsageEvent } from '../../usage/serialize.js';
 import { CsvStreamService } from '../../billing-export/services/csv-stream.service.js';
@@ -21,10 +26,14 @@ import { resolveCsvIdleTimeoutMs, streamCsvLines } from '../../shared/csv-http-s
 const MAX_ORG_PAGE_SIZE = 200;
 const DEFAULT_ORG_PAGE_SIZE = 50;
 
-/** Never returns the webhook secrets of an Organization over the wire, only whether one is stored. */
+/** Never returns the webhook secrets (plaintext or encrypted) of an Organization over the wire, only whether one is stored. */
 function serializeOrganization(org: Organization) {
-  const { alertWebhookSecret, billingWebhookSecret, ...rest } = org;
-  return { ...rest, alertWebhookConfigured: Boolean(alertWebhookSecret), billingWebhookConfigured: Boolean(billingWebhookSecret) };
+  const { alertWebhookSecret, alertWebhookSecretEnc, billingWebhookSecret, billingWebhookSecretEnc, ...rest } = org;
+  return {
+    ...rest,
+    alertWebhookConfigured: Boolean(alertWebhookSecret || alertWebhookSecretEnc),
+    billingWebhookConfigured: Boolean(billingWebhookSecret || billingWebhookSecretEnc),
+  };
 }
 
 function serializeApiKey(k: ApiKey) {
@@ -42,7 +51,8 @@ function serializeApiKey(k: ApiKey) {
 
 @ApiTags('admin · organizations')
 @ApiSecurity('adminKey')
-@UseGuards(AdminApiKeyGuard, ApiKeyThrottlerGuard)
+@UseGuards(AdminApiKeyGuard, PermissionGuard, ApiKeyThrottlerGuard)
+@RequirePermissions('org:manage')
 @SkipThrottle({ org: true })
 @Controller('v1/admin/organizations')
 export class AdminOrganizationsController {
@@ -51,6 +61,7 @@ export class AdminOrganizationsController {
     private readonly apiKeys: ApiKeyService,
     private readonly usageSvc: UsageService,
     private readonly csv: CsvStreamService,
+    @Optional() private readonly hierarchy?: OrgHierarchyService,
   ) {}
 
   @Post()
@@ -83,6 +94,28 @@ export class AdminOrganizationsController {
   @ApiOperation({ summary: 'Update organization' })
   async update(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateOrgDto) {
     return serializeOrganization(await this.orgs.update(id, dto));
+  }
+
+  @Get(':id/tree')
+  @ApiOperation({ summary: 'Get full N-level organization hierarchy tree rooted at :id' })
+  async getTree(@Param('id', new ParseUUIDPipe()) id: string) {
+    if (!this.hierarchy) throw new BadRequestException('Org hierarchy service unavailable');
+    return this.hierarchy.getTree(id);
+  }
+
+  @Get(':id/descendants')
+  @ApiOperation({ summary: 'List organization and all descendants (flat closure view)' })
+  async listDescendants(@Param('id', new ParseUUIDPipe()) id: string) {
+    if (!this.hierarchy) throw new BadRequestException('Org hierarchy service unavailable');
+    const items = await this.hierarchy.listDescendants(id);
+    return { items, nextCursor: null };
+  }
+
+  @Post(':id/reparent')
+  @ApiOperation({ summary: 'Reparent an organization (atomic cycle check + closure rebuild + billing/pool cascade)' })
+  async reparent(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ReparentOrgDto) {
+    if (!this.hierarchy) throw new BadRequestException('Org hierarchy service unavailable');
+    return serializeOrganization(await this.hierarchy.reparent(id, dto.parentOrgId ?? null));
   }
 
   @Get(':id/api-keys')
@@ -121,10 +154,10 @@ export class AdminOrganizationsController {
     return {
       orgId: org.id,
       alertWebhookUrl: org.alertWebhookUrl,
-      alertWebhookConfigured: Boolean(org.alertWebhookSecret),
+      alertWebhookConfigured: Boolean(org.alertWebhookSecret || org.alertWebhookSecretEnc),
       alertEventFilter: org.alertEventFilter ?? null,
       billingWebhookUrl: org.billingWebhookUrl,
-      billingWebhookConfigured: Boolean(org.billingWebhookSecret),
+      billingWebhookConfigured: Boolean(org.billingWebhookSecret || org.billingWebhookSecretEnc),
       emailRecipients: org.emailRecipients,
       billingExportDayOfMonth: org.billingExportDayOfMonth,
     };

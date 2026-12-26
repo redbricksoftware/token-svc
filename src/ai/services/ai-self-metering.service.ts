@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { runWithOrg } from '../../db/rls/rls-context.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import type { AiUsageEvent } from '@nestjs/ai';
@@ -55,23 +56,25 @@ export class AiSelfMeteringService {
     const nonCachedInput = Math.max(0, (event.usage.inputTokens ?? 0) - cachedRead - cacheWrite);
 
     try {
-      await this.usage.record(
-        orgId,
-        {
-          idempotencyKey: `ai-copilot:${event.label ?? 'chat'}:${event.step}:${randomUUID()}`,
-          name: event.label ?? 'ai-copilot',
-          llm: event.model.provider || 'ai-copilot',
-          model: event.model.modelId || 'unknown',
-          inputTokens: String(nonCachedInput),
-          outputTokens: String(Math.max(0, event.usage.outputTokens ?? 0)),
-          cacheReadTokens: String(cachedRead),
-          cacheWriteTokens: String(cacheWrite),
-          occurredAt: new Date().toISOString(),
-        },
-        {
-          billable: false,
-          waivedReason: 'ai-copilot-internal',
-        },
+      await runWithOrg(orgId, () =>
+        this.usage.record(
+          orgId,
+          {
+            idempotencyKey: `ai-copilot:${event.label ?? 'chat'}:${event.step}:${randomUUID()}`,
+            name: event.label ?? 'ai-copilot',
+            llm: event.model.provider || 'ai-copilot',
+            model: event.model.modelId || 'unknown',
+            inputTokens: String(nonCachedInput),
+            outputTokens: String(Math.max(0, event.usage.outputTokens ?? 0)),
+            cacheReadTokens: String(cachedRead),
+            cacheWriteTokens: String(cacheWrite),
+            occurredAt: new Date().toISOString(),
+          },
+          {
+            billable: false,
+            waivedReason: 'ai-copilot-internal',
+          },
+        ),
       );
     } catch (err) {
       this.logger.warn(

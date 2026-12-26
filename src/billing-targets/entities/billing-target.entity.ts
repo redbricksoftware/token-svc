@@ -40,6 +40,9 @@ export class BillingTarget {
   @Column({ name: 'config', type: 'jsonb' })
   config!: BillingTargetConfigDTO;
 
+  @Column({ name: 'config_enc', type: 'bytea', nullable: true })
+  configEnc!: Buffer | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 

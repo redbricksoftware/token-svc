@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { runAsAdmin } from '../../db/rls/rls-context.js';
 import { InjectQueue } from '@nestjs/bullmq';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
@@ -52,7 +53,7 @@ export class StartupReconcilerService implements OnApplicationBootstrap {
       this.logger.log('token_svc.billing_export.reconciler leader=false skip');
       return;
     }
-    await this.reconcile();
+    await runAsAdmin(() => this.reconcile());
   }
 
   /** Re-enqueue stale `pending` runs. Returns the count re-enqueued. */

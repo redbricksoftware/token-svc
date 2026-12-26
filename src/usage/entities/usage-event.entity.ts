@@ -9,6 +9,7 @@ import { Organization } from '../../organizations/entities/organization.entity.j
 export class UsageEvent {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ name: 'org_id', type: 'uuid' }) orgId!: string;
+  @Column({ name: 'billing_org_id', type: 'uuid' }) billingOrgId!: string;
   @ManyToOne(() => Organization, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'org_id' })
   organization?: Relation<Organization>;

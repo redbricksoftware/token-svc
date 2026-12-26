@@ -39,13 +39,19 @@ export class OrgApiKeyGuard implements CanActivate {
 
     const req = ctx.switchToHttp().getRequest<RequestWithApiAuth>();
     const header = req.header('authorization') ?? '';
-    const match = /^Bearer\s+(tok_live_\S+)$/.exec(header);
+    const match = /^Bearer\s+((?:tok_live_|tok_orgadmin_)\S+)$/.exec(header);
     if (!match) throw new UnauthorizedException('Missing or malformed Authorization header');
     const record = await this.apiKeys.verify(match[1]);
     if (!record || record.scope !== 'org' || !record.orgId) throw new UnauthorizedException('Invalid API key');
     req.orgId = record.orgId;
     req.apiKeyId = record.id;
-    req.apiKey = { id: record.id, scope: record.scope };
+    req.apiKey = {
+      id: record.id,
+      scope: record.scope,
+      keyClass: record.keyClass,
+      scopeMode: record.scopeMode,
+      permissions: record.permissions,
+    };
     return true;
   }
 }

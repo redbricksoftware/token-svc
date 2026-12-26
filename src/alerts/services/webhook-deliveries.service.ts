@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { TenantCryptoService } from '../../crypto/tenant-crypto.service.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   WebhookDeliveryStatusENUM,
@@ -47,7 +48,15 @@ export class WebhookDeliveriesService {
   constructor(
     @InjectRepository(WebhookDelivery) private readonly deliveriesRepo: Repository<WebhookDelivery>,
     @InjectRepository(Organization) private readonly orgRepo: Repository<Organization>,
+    @Optional() private readonly tenantCrypto?: TenantCryptoService,
   ) {}
+
+  private async resolveAlertWebhookSecret(org: Organization): Promise<string | null> {
+    if (org.alertWebhookSecretEnc && this.tenantCrypto) {
+      return this.tenantCrypto.decryptForOrg(org.id, 'organizations.alert_webhook_secret', org.alertWebhookSecretEnc);
+    }
+    return org.alertWebhookSecret ?? null;
+  }
 
   async deliverAndLog(opts: {
     org: Organization;
@@ -94,7 +103,8 @@ export class WebhookDeliveriesService {
       return this.deliveriesRepo.save(row);
     }
 
-    if (!org.alertWebhookSecret) {
+    const alertSecret = await this.resolveAlertWebhookSecret(org);
+    if (!alertSecret) {
       row.status = WebhookDeliveryStatusENUM.FAILED;
       row.errorMessage = `alert_webhook_secret missing for org ${org.id}`;
       await this.deliveriesRepo.save(row);
@@ -111,7 +121,7 @@ export class WebhookDeliveriesService {
         url,
         {
           method: 'POST',
-          headers: signedWebhookHeaders(body, org.alertWebhookSecret, eventId),
+          headers: signedWebhookHeaders(body, alertSecret, eventId),
           body,
           signal: AbortSignal.timeout(parsePositiveIntEnv('WEBHOOK_TIMEOUT_MS', DEFAULT_WEBHOOK_TIMEOUT_MS)),
         },
@@ -194,7 +204,7 @@ export class WebhookDeliveriesService {
   async sendTestWebhook(orgId: string, message?: string): Promise<TestWebhookResponseDTO> {
     const org = await this.orgRepo.findOne({ where: { id: orgId } });
     if (!org) throw new NotFoundException(`Organization ${orgId} not found`);
-    if (!org.alertWebhookUrl || !org.alertWebhookSecret) {
+    if (!org.alertWebhookUrl || (!org.alertWebhookSecret && !org.alertWebhookSecretEnc)) {
       throw new BadRequestException('alertWebhookUrl and alertWebhookSecret must be configured before sending a test webhook');
     }
     const payload: TestWebhookEventDTO = {

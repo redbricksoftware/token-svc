@@ -34,11 +34,11 @@ function actorIdFromCtx(ctx: McpContext): string {
 }
 
 function serializeOrganizationSafe(org: Organization) {
-  const { alertWebhookSecret, billingWebhookSecret, ...rest } = org;
+  const { alertWebhookSecret, alertWebhookSecretEnc, billingWebhookSecret, billingWebhookSecretEnc, ...rest } = org;
   return {
     ...rest,
-    alertWebhookConfigured: Boolean(alertWebhookSecret),
-    billingWebhookConfigured: Boolean(billingWebhookSecret),
+    alertWebhookConfigured: Boolean(alertWebhookSecret || alertWebhookSecretEnc),
+    billingWebhookConfigured: Boolean(billingWebhookSecret || billingWebhookSecretEnc),
   };
 }
 
@@ -446,10 +446,10 @@ export class McpOrgsOpsTools {
     return {
       orgId: org.id,
       alertWebhookUrl: org.alertWebhookUrl,
-      alertWebhookConfigured: Boolean(org.alertWebhookSecret),
+      alertWebhookConfigured: Boolean(org.alertWebhookSecret || org.alertWebhookSecretEnc),
       alertEventFilter: org.alertEventFilter ?? null,
       billingWebhookUrl: org.billingWebhookUrl,
-      billingWebhookConfigured: Boolean(org.billingWebhookSecret),
+      billingWebhookConfigured: Boolean(org.billingWebhookSecret || org.billingWebhookSecretEnc),
       emailRecipients: org.emailRecipients,
       billingExportDayOfMonth: org.billingExportDayOfMonth,
     };

@@ -58,6 +58,7 @@ describe('BillingTargetsService', () => {
       cadence: BillingTargetCadenceENUM.MONTHLY,
       isActive: true,
       config: { type: 'CSV_TEMPLATE', columns: [{ header: 'SKU', source: 'sku' }] },
+      configEnc: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -109,6 +110,7 @@ describe('BillingTargetsService', () => {
       cadence: BillingTargetCadenceENUM.MONTHLY,
       isActive: true,
       config: { type: 'CSV_TEMPLATE', columns: [{ header: 'SKU', source: 'sku' }] },
+      configEnc: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -157,6 +159,7 @@ describe('BillingTargetsService', () => {
       type: BillingTargetTypeENUM.HTTP_MAPPED,
       cadence: BillingTargetCadenceENUM.MONTHLY,
       isActive: true,
+      configEnc: null,
       config: {
         type: 'HTTP_MAPPED',
         url: 'https://x.test',
@@ -205,6 +208,7 @@ describe('BillingTargetsService', () => {
       type: BillingTargetTypeENUM.HTTP_MAPPED,
       cadence: BillingTargetCadenceENUM.MONTHLY,
       isActive: true,
+      configEnc: null,
       config: {
         type: 'HTTP_MAPPED',
         url: 'https://x.test',
@@ -223,6 +227,7 @@ describe('BillingTargetsService', () => {
       type: BillingTargetTypeENUM.STRIPE,
       cadence: BillingTargetCadenceENUM.MONTHLY,
       isActive: true,
+      configEnc: null,
       config: {
         type: 'STRIPE',
         mode: 'BOTH',

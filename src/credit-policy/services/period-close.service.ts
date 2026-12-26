@@ -152,7 +152,7 @@ export class PeriodCloseService {
         rolloverCredits: rolledOut,
       }),
     );
-    await em.getRepository(CreditGrantDraw).insert([...settled.draws].map(([grantId, credits]) => ({ closeId: close.id, grantId, credits })));
+    await em.getRepository(CreditGrantDraw).insert([...settled.draws].map(([grantId, credits]) => ({ orgId, closeId: close.id, grantId, credits })));
 
     if (overage > 0n) {
       const inserted: Array<{ id: string }> = await em.query(

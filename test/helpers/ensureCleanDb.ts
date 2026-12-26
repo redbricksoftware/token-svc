@@ -12,7 +12,7 @@ import { DataSource } from 'typeorm';
 export async function ensureCleanDb(): Promise<void> {
   const ds = new DataSource({
     type: 'postgres',
-    url: process.env.DATABASE_URL,
+    url: process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL,
   });
   await ds.initialize();
   try {
@@ -49,6 +49,7 @@ export async function ensureCleanDb(): Promise<void> {
         meters,
         alert_delivery_log,
         org_alert_configs,
+        ai_settings,
         api_keys,
         organizations
       RESTART IDENTITY CASCADE

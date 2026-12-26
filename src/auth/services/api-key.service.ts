@@ -2,10 +2,12 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { IsNull, QueryFailedError, Repository } from 'typeorm';
+import { ApiKeyClassENUM, ApiKeyScopeModeENUM, type ApiKeyPermission } from '@redbricksoftware/token-svc-sdk/types';
 import { ApiKey } from '../entities/api-key.entity.js';
+import { defaultPermissionsForKeyClass, defaultScopeModeForKeyClass } from '../permissions.js';
 import { parsePositiveIntEnv } from '../../shared/env-int.helper.js';
 import { decodeCursor, encodeCursor } from '../../shared/opaque-cursor.helper.js';
-import { digestApiKey, generateApiKey, splitApiKey, Scope, BCRYPT_COST } from './api-key-generator.js';
+import { digestApiKey, generateApiKey, splitApiKey, Scope, BCRYPT_COST, type KeyClass } from './api-key-generator.js';
 
 // Postgres unique-constraint-violation SQLSTATE — mirrors the same constant used
 // in admin-bootstrap.service.ts.
@@ -73,10 +75,21 @@ export class ApiKeyService {
     orgId: string | null;
     name: string;
     actorKeyId?: string;
+    keyClass?: KeyClass;
+    scopeMode?: 'single_org' | 'org_subtree' | 'platform';
+    permissions?: ApiKeyPermission[] | string[];
+    expiresAt?: Date | null;
     mcpRole?: 'org_viewer' | 'viewer' | 'operator' | 'billing_admin' | null;
     mcpScopes?: string[] | null;
   }): Promise<{ plaintext: string; record: ApiKey }> {
-    const { plaintext, prefix } = generateApiKey(opts.scope);
+    const resolvedClass: ApiKeyClassENUM =
+      (opts.keyClass as ApiKeyClassENUM | undefined) ??
+      (opts.scope === 'admin' ? ApiKeyClassENUM.PLATFORM_OPS : ApiKeyClassENUM.ORG_RUNTIME);
+    const resolvedScopeMode: ApiKeyScopeModeENUM =
+      (opts.scopeMode as ApiKeyScopeModeENUM | undefined) ?? defaultScopeModeForKeyClass(resolvedClass);
+    const resolvedPermissions = opts.permissions ?? defaultPermissionsForKeyClass(resolvedClass);
+
+    const { plaintext, prefix } = generateApiKey(opts.scope, opts.keyClass);
     const keyHash = await bcrypt.hash(plaintext, BCRYPT_COST);
     let record: ApiKey;
     try {
@@ -84,6 +97,10 @@ export class ApiKeyService {
         this.repo.create({
           orgId: opts.orgId,
           scope: opts.scope,
+          keyClass: resolvedClass,
+          scopeMode: resolvedScopeMode,
+          permissions: resolvedPermissions,
+          expiresAt: opts.expiresAt ?? null,
           name: opts.name,
           keyPrefix: prefix,
           keyHash,
@@ -298,7 +315,8 @@ export class ApiKeyService {
     const digest = digestApiKey(plaintext);
     const cached = this.verifyCache.get(digest);
     if (cached) {
-      if (cached.expiresAt > Date.now()) {
+      const notExpired = !cached.record.expiresAt || cached.record.expiresAt.getTime() > Date.now();
+      if (cached.expiresAt > Date.now() && notExpired) {
         return cached.record;
       }
       // Expired — fall through to a full re-verify rather than trusting stale state.
@@ -307,6 +325,9 @@ export class ApiKeyService {
 
     const record = await this.findByKey(plaintext, digest);
     if (!record) return null;
+    if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) {
+      return null;
+    }
     // Throttle window for lastUsedAt updates — per-request precision is not needed
     // for an audit/diagnostic timestamp. Only write if the stored value is older
     // than LAST_USED_MIN_GAP_MS to avoid per-request hot-row churn on the api_keys
@@ -314,11 +335,14 @@ export class ApiKeyService {
     const LAST_USED_MIN_GAP_MS = 5 * 60_000; // 5 minutes
     const stale = record.lastUsedAt == null || Date.now() - record.lastUsedAt.getTime() > LAST_USED_MIN_GAP_MS;
     if (stale || record.keyDigest == null) {
-      // Fire-and-forget: neither is part of the auth decision, so we never block
-      // verify() on it. Log at debug (no plaintext — only the key id) instead of fully
-      // swallowing, so a persistent write failure (DB read-only window, pool exhaustion)
-      // is observable rather than a silent key-hygiene blind spot (token-svc-02-F3).
-      this.repo.update({ id: record.id }, { lastUsedAt: new Date(), keyDigest: digest }).catch((err: unknown) => {
+      // Prefer SECURITY DEFINER auth_touch_api_key_use so pre-auth touch works under RLS.
+      const touchPromise =
+        this.repo.manager && typeof this.repo.manager.query === 'function'
+          ? this.repo.manager
+              .query(`SELECT auth_touch_api_key_use($1::uuid, $2::text)`, [record.id, digest])
+              .catch(() => this.repo.update({ id: record.id }, { lastUsedAt: new Date(), keyDigest: digest }))
+          : this.repo.update({ id: record.id }, { lastUsedAt: new Date(), keyDigest: digest });
+      touchPromise.catch((err: unknown) => {
         this.log.debug(`lastUsedAt update failed for key ${record.id}: ${err instanceof Error ? err.message : String(err)}`);
       });
     }
@@ -330,11 +354,39 @@ export class ApiKeyService {
    * A wrong key costs a lookup and nothing more, whether or not one with its prefix
    * exists. Only a key that has not been used since its digest is stored needs bcrypt, and
    * only once; there a guess costs a comparison too, if its prefix is right. (token-svc-002-01)
+   *
+   * Under PostgreSQL RLS, `api_keys` is restricted to admin/subtree sessions, so pre-auth
+   * lookups go through the tightly-scoped SECURITY DEFINER function `auth_lookup_active_api_keys`.
    */
   private async findByKey(plaintext: string, digest: string): Promise<ApiKey | null> {
+    const prefix = splitApiKey(plaintext);
+    if (this.repo.manager && typeof this.repo.manager.query === 'function') {
+      try {
+        const rows = (await this.repo.manager.query(
+          `SELECT * FROM auth_lookup_active_api_keys($1::text, $2::text)`,
+          [digest, prefix],
+        )) as Array<Record<string, unknown>> | undefined;
+        if (Array.isArray(rows)) {
+          for (const r of rows) {
+            const candidate = mapRawApiKeyRow(r);
+            if (candidate.keyDigest === digest) return candidate;
+          }
+          for (const r of rows) {
+            const candidate = mapRawApiKeyRow(r);
+            if (candidate.keyDigest == null && (await bcrypt.compare(plaintext, candidate.keyHash))) {
+              return candidate;
+            }
+          }
+          return null;
+        }
+      } catch {
+        // Fallback for bare test schemas or unit tests without the RLS migration.
+      }
+    }
+
     const known = await this.repo.findOne({ where: { keyDigest: digest, revokedAt: IsNull() } });
     if (known) return known;
-    const older = await this.repo.find({ where: { keyPrefix: splitApiKey(plaintext), keyDigest: IsNull(), revokedAt: IsNull() } });
+    const older = await this.repo.find({ where: { keyPrefix: prefix, keyDigest: IsNull(), revokedAt: IsNull() } });
     for (const candidate of older) {
       if (await bcrypt.compare(plaintext, candidate.keyHash)) return candidate;
     }
@@ -369,4 +421,26 @@ export class ApiKeyService {
       this.verifyCacheIndexById.delete(id);
     }
   }
+}
+
+function mapRawApiKeyRow(r: Record<string, unknown>): ApiKey {
+  const k = new ApiKey();
+  k.id = String(r.id);
+  k.orgId = r.org_id == null ? null : String(r.org_id);
+  k.name = String(r.name);
+  k.keyPrefix = String(r.key_prefix);
+  k.keyHash = String(r.key_hash);
+  k.keyDigest = r.key_digest == null ? null : String(r.key_digest);
+  k.scope = r.scope as 'org' | 'admin';
+  k.keyClass = (r.key_class ?? (k.scope === 'admin' ? 'platform_ops' : 'org_runtime')) as ApiKey['keyClass'];
+  k.scopeMode = (r.scope_mode ?? (k.scope === 'admin' ? 'platform' : 'single_org')) as ApiKey['scopeMode'];
+  k.permissions = Array.isArray(r.permissions) ? (r.permissions as string[]) : [];
+  k.expiresAt = r.expires_at ? new Date(String(r.expires_at)) : null;
+  k.mcpRole = (r.mcp_role ?? null) as ApiKey['mcpRole'];
+  k.mcpScopes = Array.isArray(r.mcp_scopes) ? (r.mcp_scopes as string[]) : null;
+  k.lastUsedAt = r.last_used_at ? new Date(String(r.last_used_at)) : null;
+  k.revokedAt = r.revoked_at ? new Date(String(r.revoked_at)) : null;
+  k.createdAt = new Date(String(r.created_at));
+  k.updatedAt = new Date(String(r.updated_at));
+  return k;
 }

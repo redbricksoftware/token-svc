@@ -22,6 +22,8 @@ import type {
   PreviewBillingTargetResponseDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
+import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import {
   CreateBillingTargetDto,
@@ -37,7 +39,8 @@ import {
 
 @ApiTags('admin · billing targets')
 @ApiSecurity('adminKey')
-@UseGuards(AdminApiKeyGuard, ApiKeyThrottlerGuard)
+@UseGuards(AdminApiKeyGuard, PermissionGuard, ApiKeyThrottlerGuard)
+@RequirePermissions('billing:submit')
 @SkipThrottle({ org: true })
 @Controller('v1/admin')
 export class AdminBillingTargetsController {

@@ -13,11 +13,13 @@ const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const CONTAINERS_FILE = path.join(moduleDir, '.containers.json');
 
 if (fs.existsSync(CONTAINERS_FILE)) {
-  const { databaseUrl, redisUrl } = JSON.parse(fs.readFileSync(CONTAINERS_FILE, 'utf8')) as {
+  const { databaseUrl, migrationDatabaseUrl, redisUrl } = JSON.parse(fs.readFileSync(CONTAINERS_FILE, 'utf8')) as {
     databaseUrl: string;
+    migrationDatabaseUrl?: string;
     redisUrl: string;
   };
   process.env.DATABASE_URL = databaseUrl;
+  if (migrationDatabaseUrl) process.env.DATABASE_MIGRATION_URL = migrationDatabaseUrl;
   process.env.REDIS_URL = redisUrl;
 }
 

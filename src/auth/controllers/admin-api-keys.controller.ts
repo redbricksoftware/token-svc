@@ -2,11 +2,24 @@ import { BadRequestException, Body, Controller, Delete, Get, Header, HttpCode, P
 import { ApiOperation, ApiQuery, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Request } from 'express';
+import { ApiKeyClassENUM, ApiKeyScopeModeENUM, ALL_API_KEY_PERMISSIONS, type ApiKeyPermission } from '@redbricksoftware/token-svc-sdk/types';
+import { IsArray, IsDateString, IsEnum, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { AdminApiKeyGuard } from '../guards/admin-api-key.guard.js';
+import { PermissionGuard } from '../guards/permission.guard.js';
+import { RequirePermissions } from '../decorators/require-permissions.decorator.js';
 import { ApiKeyThrottlerGuard } from '../throttler/api-key-throttler.guard.js';
 import { ApiKey } from '../entities/api-key.entity.js';
 import { ApiKeyService } from '../services/api-key.service.js';
 import { CreateAdminKeyDto } from '../dto/create-admin-key.dto.js';
+
+class CreateScopedApiKeyBodyDto {
+  @IsString() @MaxLength(200) name!: string;
+  @IsEnum(ApiKeyClassENUM) keyClass!: ApiKeyClassENUM;
+  @IsEnum(ApiKeyScopeModeENUM) scopeMode!: ApiKeyScopeModeENUM;
+  @IsOptional() @IsUUID() orgId?: string | null;
+  @IsArray() @IsIn(ALL_API_KEY_PERMISSIONS, { each: true }) permissions!: ApiKeyPermission[];
+  @IsOptional() @IsDateString() expiresAt?: string | null;
+}
 
 // Shape injected by AdminApiKeyGuard onto the Express request after successful auth.
 type AuthedRequest = Request & { apiKey?: { id: string; scope: 'org' | 'admin' } };
@@ -17,8 +30,13 @@ const DEFAULT_PAGE_SIZE = 50;
 function serializeKey(k: ApiKey) {
   return {
     id: k.id,
+    orgId: k.orgId,
     name: k.name,
     keyPrefix: k.keyPrefix,
+    keyClass: k.keyClass,
+    scopeMode: k.scopeMode,
+    permissions: k.permissions,
+    expiresAt: k.expiresAt ? k.expiresAt.toISOString() : null,
     lastUsedAt: k.lastUsedAt ? k.lastUsedAt.toISOString() : null,
     revokedAt: k.revokedAt ? k.revokedAt.toISOString() : null,
     createdAt: k.createdAt.toISOString(),
@@ -27,7 +45,8 @@ function serializeKey(k: ApiKey) {
 
 @ApiTags('admin · api-keys')
 @ApiSecurity('adminKey')
-@UseGuards(AdminApiKeyGuard, ApiKeyThrottlerGuard)
+@UseGuards(AdminApiKeyGuard, PermissionGuard, ApiKeyThrottlerGuard)
+@RequirePermissions('platform:keys:manage')
 @SkipThrottle({ org: true })
 @Controller('v1/admin/api-keys')
 export class AdminApiKeysController {
@@ -90,6 +109,47 @@ export class AdminApiKeysController {
       id: record.id,
       name: record.name,
       keyPrefix: record.keyPrefix,
+      keyClass: record.keyClass,
+      scopeMode: record.scopeMode,
+      permissions: record.permissions,
+      expiresAt: record.expiresAt ? record.expiresAt.toISOString() : null,
+      createdAt: record.createdAt.toISOString(),
+      plaintext,
+    };
+  }
+
+  @Post('scoped')
+  @HttpCode(201)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Issue a least-privilege scoped API key (org_runtime, org_admin/subtree, or narrow platform_ops)' })
+  async issueScoped(@Body() dto: CreateScopedApiKeyBodyDto, @Req() req: AuthedRequest) {
+    const isPlatform = dto.keyClass === ApiKeyClassENUM.PLATFORM_OPS;
+    if (!isPlatform && !dto.orgId) {
+      throw new BadRequestException(`orgId is required for keyClass '${dto.keyClass}'`);
+    }
+    if (isPlatform && dto.scopeMode !== ApiKeyScopeModeENUM.PLATFORM) {
+      throw new BadRequestException(`platform_ops keys must use scopeMode 'platform'`);
+    }
+    const { plaintext, record } = await this.svc.issue({
+      scope: isPlatform ? 'admin' : 'org',
+      orgId: isPlatform ? null : (dto.orgId ?? null),
+      name: dto.name,
+      actorKeyId: req.apiKey?.id,
+      keyClass: dto.keyClass,
+      scopeMode: dto.scopeMode,
+      permissions: dto.permissions,
+      expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+    });
+    return {
+      id: record.id,
+      orgId: record.orgId,
+      name: record.name,
+      keyPrefix: record.keyPrefix,
+      scope: record.scope.toUpperCase(),
+      keyClass: record.keyClass,
+      scopeMode: record.scopeMode,
+      permissions: record.permissions,
+      expiresAt: record.expiresAt ? record.expiresAt.toISOString() : null,
       createdAt: record.createdAt.toISOString(),
       plaintext,
     };

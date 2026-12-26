@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { runAsAdmin } from '../../db/rls/rls-context.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Redis } from 'ioredis';
 import { DataSource, Repository } from 'typeorm';
@@ -74,6 +75,7 @@ export class IntegrityCheckService {
       this.logger.log('token_svc.recon.integrity_check leader=false skip');
       return { sampled: 0, drifts: 0 };
     }
+    return runAsAdmin(async () => {
     // BILL-18: align default to 100 (matches startup-reconciler.service.ts and the
     // env.validation.ts comment).
     const sampleSize = parsePositiveIntEnv('RECONCILER_SAMPLE_SIZE', DEFAULT_RECONCILER_SAMPLE_SIZE);
@@ -184,6 +186,7 @@ export class IntegrityCheckService {
       await this.alertOps(findings);
     }
     return { sampled: topOrgs.length, drifts: findings.length };
+    });
   }
 
   private async alertOps(findings: DriftFinding[]): Promise<void> {

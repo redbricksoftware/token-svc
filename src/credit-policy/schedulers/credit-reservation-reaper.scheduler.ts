@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { runAsAdmin } from '../../db/rls/rls-context.js';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '../../shared/redis.client.js';
@@ -61,7 +62,12 @@ export class CreditReservationReaperScheduler implements OnModuleInit {
    * which now means only a deliberate caller-side abort.
    */
   async run(): Promise<{ expired: number }> {
-    const lease = await withCronLease(this.redis, JOB_NAME, () => this.reservations.reconcileExpired(), { ttlMs: LEASE_TTL_MS, logger: this.logger });
+    const lease = await withCronLease(
+      this.redis,
+      JOB_NAME,
+      () => runAsAdmin(() => this.reservations.reconcileExpired()),
+      { ttlMs: LEASE_TTL_MS, logger: this.logger },
+    );
     if (!lease.acquired) {
       this.logger.log('token_svc.credit.reservation_reaper leader=false skip');
       return { expired: 0 };

@@ -2,6 +2,8 @@ import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch
 import { ApiOperation, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
+import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { CreateLlmDto } from '../dto/create-llm.dto.js';
 import { CreateModelDto } from '../dto/create-model.dto.js';
@@ -12,7 +14,8 @@ import { CatalogService, ZERO_CAPS, type ModelCapabilityInput } from '../service
 
 @ApiTags('admin · catalog')
 @ApiSecurity('adminKey')
-@UseGuards(AdminApiKeyGuard, ApiKeyThrottlerGuard)
+@UseGuards(AdminApiKeyGuard, PermissionGuard, ApiKeyThrottlerGuard)
+@RequirePermissions('catalog:write')
 @SkipThrottle({ org: true })
 @Controller('v1/admin/catalog')
 export class AdminCatalogController {

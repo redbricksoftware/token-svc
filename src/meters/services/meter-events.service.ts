@@ -104,6 +104,7 @@ export class MeterEventsService {
 
     const row = this.eventsRepo.create({
       orgId,
+      billingOrgId: org.billingOrgId ?? orgId,
       meterId: meter.id,
       occurredAt,
       quantityMicro,

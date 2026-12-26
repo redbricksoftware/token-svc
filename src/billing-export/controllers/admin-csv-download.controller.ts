@@ -11,6 +11,7 @@ import { BillingExportRun } from '../entities/billing-export-run.entity.js';
 import { CsvStreamService } from '../services/csv-stream.service.js';
 import { SignedUrlService } from '../services/signed-url.service.js';
 import { resolveCsvIdleTimeoutMs, streamCsvLines } from '../../shared/csv-http-stream.js';
+import { runAsAdmin, runWithOrgSubtree } from '../../db/rls/rls-context.js';
 
 /**
  * The figures of a run are final once its hash is there. Its status says nothing about
@@ -55,24 +56,34 @@ export class AdminCsvDownloadController {
   @SkipThrottle({ admin: true })
   @ApiSecurity('adminKey')
   async download(@Param('id', new ParseUUIDPipe()) orgId: string, @Param('exportId', new ParseUUIDPipe()) exportId: string, @Query('sig') sig: string | undefined, @Res() res: Response, @Headers('x-admin-key') adminKey?: string): Promise<void> {
+    let isAdminCaller = false;
     if (sig) {
       await this.signedUrl.verify(sig, { exportRunId: exportId, orgId });
     } else {
       if (!adminKey) throw new UnauthorizedException('missing sig');
       if ((await this.apiKeys.verify(adminKey))?.scope !== 'admin') throw new UnauthorizedException('Invalid admin key');
+      isAdminCaller = true;
     }
 
-    const run = await this.runRepo.findOne({ where: { id: exportId, orgId } });
-    if (!run) throw new NotFoundException();
-    assertBuilt(run);
+    const executeDownload = async () => {
+      const run = await this.runRepo.findOne({ where: { id: exportId, orgId } });
+      if (!run) throw new NotFoundException();
+      assertBuilt(run);
 
-    await this.csv.assertConsistentWithFrozenTotal(run);
+      await this.csv.assertConsistentWithFrozenTotal(run);
 
-    res.setHeader('content-type', 'text/csv; charset=utf-8');
-    res.setHeader('content-disposition', `attachment; filename="export-${exportId}.csv"`);
+      res.setHeader('content-type', 'text/csv; charset=utf-8');
+      res.setHeader('content-disposition', `attachment; filename="export-${exportId}.csv"`);
 
-    // Masks the served identity itself: the route is customer-facing. (TOK-SEC-004)
-    await streamCsvLines(res, this.csv.runLines(run.id), { idleTimeoutMs: resolveCsvIdleTimeoutMs() });
+      // Masks the served identity itself: the route is customer-facing. (TOK-SEC-004)
+      await streamCsvLines(res, this.csv.runLines(run.id), { idleTimeoutMs: resolveCsvIdleTimeoutMs() });
+    };
+
+    if (isAdminCaller) {
+      await runAsAdmin(executeDownload);
+    } else {
+      await runWithOrgSubtree(orgId, executeDownload);
+    }
   }
 
   /**

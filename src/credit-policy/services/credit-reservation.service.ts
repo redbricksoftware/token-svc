@@ -12,6 +12,7 @@ import { grantedAllotment, loadLedgerState, lockOrgCredits, readPeriodBalance } 
 import { floorToWholeCredits, MICRO_CREDITS_PER_CREDIT } from '../../credit/shared/credit.helpers.js';
 import { parsePositiveIntEnv } from '../../shared/env-int.helper.js';
 import { CreditReserveBlockerENUM } from '../shared/credit-reserve-blocker.enum.js';
+import { CreditOutagePolicyENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { hasVelocityCaps, normalizeCap, pickBoundWindow, resolveVelocityWindows, type VelocityCaps } from '../shared/velocity-window.helpers.js';
 import { translateCreditDbError } from '../shared/creditDbError.helper.js';
 
@@ -166,6 +167,17 @@ export interface CreditExtendResult {
   expiresAt: Date | null;
 }
 
+export interface CreditLeaseResult extends CreditReserveResult {
+  expiresAt: Date | null;
+  leaseTtlMs: number;
+  outagePolicy?: CreditOutagePolicyENUM;
+}
+
+export interface CreditRenewLeaseResult extends CreditLeaseResult {
+  settledStatus: 'consumed' | 'expired' | 'noop';
+  releasedDeltaMicro?: string;
+}
+
 /**
  * TOK-BUG-002: ATOMIC credit-side reservation primitive.
  *
@@ -235,6 +247,90 @@ export class CreditReservationService {
    * an HttpException translateCreditDbError passes through unchanged, the
    * latter never reaches this catch at all.
    */
+  /**
+   * Resolves the effective credit pool org id for `orgId` (returns `orgId` itself
+   * for `ISOLATED` orgs or the nearest `ISOLATED` ancestor for `SHARED_WITH_PARENT`).
+   */
+  async resolveCreditPoolOrgId(orgId: string): Promise<string> {
+    if (typeof this.ds.query !== 'function') return orgId;
+    try {
+      const rows = (await this.ds.query(
+        `SELECT credit_pool_org_id FROM organizations WHERE id = $1`,
+        [orgId],
+      )) as Array<{ credit_pool_org_id?: string }> | undefined;
+      if (Array.isArray(rows) && rows[0]?.credit_pool_org_id) {
+        return rows[0].credit_pool_org_id;
+      }
+    } catch {
+      return orgId;
+    }
+    return orgId;
+  }
+
+  /**
+   * Allocates a short-lived local credit lease backed by an atomic CreditReservation hold.
+   */
+  async acquireLease(
+    orgId: string,
+    amountCreditsMicro: string,
+    opts?: { ttlMs?: number; idempotencyKey?: string; at?: Date },
+  ): Promise<CreditLeaseResult> {
+    const at = opts?.at ?? new Date();
+    const poolOrgId = await this.resolveCreditPoolOrgId(orgId);
+    const ttlMs = Math.max(1_000, Math.min(opts?.ttlMs ?? 60_000, this.maxHoldMs));
+    const result = await this.reserve(poolOrgId, amountCreditsMicro, at, opts?.idempotencyKey);
+    const policy = await this.policy.getForOrg(poolOrgId);
+    let expiresAt: Date | null = null;
+    if (result.canProceed && result.reservationId) {
+      const extended = await this.extend(poolOrgId, result.reservationId, at, ttlMs);
+      expiresAt = extended.expiresAt;
+    }
+    return {
+      ...result,
+      expiresAt,
+      leaseTtlMs: ttlMs,
+      outagePolicy: policy.outagePolicy ?? CreditOutagePolicyENUM.FAIL_CLOSED,
+    };
+  }
+
+  /**
+   * Atomically settles actual spend from an existing lease and acquires a fresh lease chunk.
+   */
+  async renewLease(
+    orgId: string,
+    leaseId: string,
+    opts: { spentCreditsMicro: string; nextAmountCreditsMicro?: string; ttlMs?: number; at?: Date },
+  ): Promise<CreditRenewLeaseResult> {
+    const at = opts.at ?? new Date();
+    const poolOrgId = await this.resolveCreditPoolOrgId(orgId);
+    const ttlMs = Math.max(1_000, Math.min(opts.ttlMs ?? 60_000, this.maxHoldMs));
+    const existing = await this.resRepo.findOne({ where: { id: leaseId, orgId: poolOrgId } });
+    const nextAmount = opts.nextAmountCreditsMicro ?? existing?.amountCreditsMicro?.toString() ?? '0';
+    const consumed = await this.consume(poolOrgId, leaseId, opts.spentCreditsMicro);
+    if (nextAmount === '0') {
+      const policy = await this.policy.getForOrg(poolOrgId);
+      return {
+        ...this.deriveVerdict(policy, 0n, 0n, 0n, {
+          configured: false,
+          canProceed: true,
+          blockedBy: null,
+          reservationId: null,
+        }),
+        expiresAt: null,
+        leaseTtlMs: ttlMs,
+        outagePolicy: policy.outagePolicy ?? CreditOutagePolicyENUM.FAIL_CLOSED,
+        settledStatus: consumed.status,
+        releasedDeltaMicro: consumed.releasedDeltaMicro,
+      };
+    }
+    const nextLease = await this.acquireLease(orgId, nextAmount, { ttlMs, at });
+    return {
+      ...nextLease,
+      settledStatus: consumed.status,
+      releasedDeltaMicro: consumed.releasedDeltaMicro,
+    };
+  }
+
   async reserve(orgId: string, amountCreditsMicro: string, at: Date = new Date(), idempotencyKey?: string): Promise<CreditReserveResult> {
     try {
       return await this.reserveInner(orgId, amountCreditsMicro, at, idempotencyKey);
@@ -246,22 +342,48 @@ export class CreditReservationService {
   private async reserveInner(orgId: string, amountCreditsMicro: string, at: Date, idempotencyKey?: string): Promise<CreditReserveResult> {
     // Defence-in-depth for direct service callers, ahead of any DB work.
     const amountMicro = parseReserveAmountMicro(amountCreditsMicro);
+    const effectiveOrgId = await this.resolveCreditPoolOrgId(orgId);
 
-    const terms = termsInForce(await this.policy.getForOrg(orgId), at);
+    const terms = termsInForce(await this.policy.getForOrg(effectiveOrgId), at);
     const allowance = overageAllowance(terms, true);
 
-    const state = await loadLedgerState(this.ds.manager, orgId);
+    const state = await loadLedgerState(this.ds.manager, effectiveOrgId);
     const configured = state.metering === CreditMeteringENUM.METERED;
     if (allotmentMissing(terms, { metering: state.metering, allotmentCredits: grantedAllotment(state, at) })) {
-      await this.periodClose.ensureAllotment(orgId, at);
+      await this.periodClose.ensureAllotment(effectiveOrgId, at);
     }
     if (!configured) {
-      // Fail-open no-op: credits do not limit this org, so the returned
-      // spent/held are advisory only — and svc's sole caller
-      // (BudgetGateService.reserveCredits) discards everything but reservationId
-      // on the `!configured` branch. Skip the balance read and hand deriveVerdict zeros.
       return this.deriveVerdict(terms, 0n, 0n, 0n, { configured: false, canProceed: true, blockedBy: null, reservationId: null });
     }
+
+    // If this org draws from a parent's shared pool, enforce its own optional sub-cap first.
+    if (effectiveOrgId !== orgId) {
+      const childPolicy = await this.policy.getForOrg(orgId);
+      const { day, week } = resolveVelocityWindows(at);
+      const childDayCap = normalizeCap(childPolicy.dailyCutoffCredits);
+      const childWeekCap = normalizeCap(childPolicy.weeklyCutoffCredits);
+      if (childDayCap !== null || childWeekCap !== null) {
+        const dayHit =
+          childDayCap !== null &&
+          (await this.windowUsedMicro(this.ds.manager, orgId, day.start, day.end)) + amountMicro >
+            childDayCap * MICRO_CREDITS_PER_CREDIT;
+        const weekHit =
+          childWeekCap !== null &&
+          (await this.windowUsedMicro(this.ds.manager, orgId, week.start, week.end)) + amountMicro >
+            childWeekCap * MICRO_CREDITS_PER_CREDIT;
+        if (dayHit || weekHit) {
+          return this.deriveVerdict(childPolicy, 0n, 0n, 0n, {
+            configured: true,
+            canProceed: false,
+            blockedBy: CreditReserveBlockerENUM.CREDITS,
+            reservationId: null,
+            boundWindow: pickBoundWindow({ day: dayHit, week: weekHit, period: false }),
+          });
+        }
+      }
+    }
+
+    orgId = effectiveOrgId;
 
     return (
       this.ds

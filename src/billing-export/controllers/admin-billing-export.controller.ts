@@ -4,6 +4,8 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
+import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { ManualRerunDto } from '../dto/manual-rerun.dto.js';
 import { BillingExportRun } from '../entities/billing-export-run.entity.js';
@@ -43,7 +45,8 @@ export function serializeRun(run: BillingExportRun) {
 @ApiTags('admin · billing-export')
 @ApiSecurity('adminKey')
 @SkipThrottle({ org: true })
-@UseGuards(AdminApiKeyGuard, ApiKeyThrottlerGuard)
+@UseGuards(AdminApiKeyGuard, PermissionGuard, ApiKeyThrottlerGuard)
+@RequirePermissions('billing:submit')
 @Controller('v1/admin/organizations')
 export class AdminBillingExportController {
   constructor(

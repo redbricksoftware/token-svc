@@ -11,6 +11,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { Server } from 'node:http';
 import { DataSource } from 'typeorm';
+import { runAsAdmin } from '../src/db/rls/rls-context.js';
 import { AppModule } from '../src/app.module.js';
 import { GlobalExceptionFilter } from '../src/exception.filter.js';
 import { ensureCleanDb } from './helpers/ensureCleanDb.js';
@@ -157,7 +158,9 @@ describe('Credit reservation HTTP surface (e2e, TOK-BUG-002)', () => {
     };
     const reserveFor = (id: string, micro: string) => server.post(`/v1/admin/organizations/${id}/credit/reserve`).set('X-Admin-Key', adminKey).send({ amountCreditsMicro: micro }).expect(200);
     const heldMicro = async (id: string): Promise<bigint> => {
-      const rows: Array<{ sum: string }> = await ds.query(`SELECT COALESCE(SUM(amount_credits_micro),0)::text AS sum FROM credit_reservations WHERE org_id = $1 AND status = 'held'`, [id]);
+      const rows: Array<{ sum: string }> = await runAsAdmin(() =>
+        ds.query(`SELECT COALESCE(SUM(amount_credits_micro),0)::text AS sum FROM credit_reservations WHERE org_id = $1 AND status = 'held'`, [id]),
+      );
       return BigInt(rows[0].sum);
     };
     // claude-opus-5-6 input = 400 micro-cents/token -> 24_750 tokens = 9_900_000 micro-cents = 10 credits at 990_000 peg.
@@ -184,7 +187,9 @@ describe('Credit reservation HTTP surface (e2e, TOK-BUG-002)', () => {
     expect(await heldMicro(without)).toBe(60_000_000n);
     // B: consumed inside the record txn, so nothing is double-counted.
     expect(await heldMicro(withHandle)).toBe(0n);
-    const status: Array<{ status: string }> = await ds.query(`SELECT status FROM credit_reservations WHERE id = $1`, [holdB.reservationId]);
+    const status: Array<{ status: string }> = await runAsAdmin(() =>
+      ds.query(`SELECT status FROM credit_reservations WHERE id = $1`, [holdB.reservationId]),
+    );
     expect(status[0].status).toBe('consumed');
 
     // The user-visible consequence: both orgs have genuinely spent 10 of 100, so

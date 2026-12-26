@@ -111,11 +111,29 @@ export class CreditGateService {
     }
   }
 
+  private async resolveCreditPoolOrgId(orgId: string): Promise<string> {
+    const manager = this.usage?.manager;
+    if (!manager || typeof manager.query !== 'function') return orgId;
+    try {
+      const rows = (await manager.query(
+        `SELECT credit_pool_org_id FROM organizations WHERE id = $1`,
+        [orgId],
+      )) as Array<{ credit_pool_org_id?: string }> | undefined;
+      if (Array.isArray(rows) && rows[0]?.credit_pool_org_id) {
+        return rows[0].credit_pool_org_id;
+      }
+    } catch {
+      return orgId;
+    }
+    return orgId;
+  }
+
   private async creditVerdictInner(orgId: string, at: Date): Promise<CreditVerdict> {
-    const policy = termsInForce(await this.policy.getForOrg(orgId), at);
-    let balance = await this.ledger.periodBalance(orgId, at);
-    if (allotmentMissing(policy, balance) && (await this.periodClose.ensureAllotment(orgId, at))) {
-      balance = await this.ledger.periodBalance(orgId, at);
+    const poolOrgId = await this.resolveCreditPoolOrgId(orgId);
+    const policy = termsInForce(await this.policy.getForOrg(poolOrgId), at);
+    let balance = await this.ledger.periodBalance(poolOrgId, at);
+    if (allotmentMissing(policy, balance) && (await this.periodClose.ensureAllotment(poolOrgId, at))) {
+      balance = await this.ledger.periodBalance(poolOrgId, at);
     }
     const { metering, grantedCredits, spentMicro, heldMicro } = balance;
     const spentCredits = floorToWholeCredits(spentMicro);

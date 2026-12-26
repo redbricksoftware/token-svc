@@ -1,7 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 export type Scope = 'org' | 'admin';
+export type KeyClass = 'org_runtime' | 'org_admin' | 'platform_ops';
+
 const PREFIX_BY_SCOPE: Record<Scope, string> = { org: 'tok_live_', admin: 'tok_admin_' };
+const PREFIX_BY_CLASS: Record<KeyClass, string> = {
+  org_runtime: 'tok_live_',
+  org_admin: 'tok_orgadmin_',
+  platform_ops: 'tok_ops_',
+};
 // 16-char display prefix: enough entropy to disambiguate keys in the admin UI
 // and logs without exposing a guessable fraction of the secret. Display-only.
 // Pre-launch: no 12-char-prefix keys exist in any DB; the previous comment
@@ -15,9 +22,10 @@ const KEY_PREFIX_LEN = 16;
 // diverge between the two paths if it is ever tuned (token-svc-02-F6).
 export const BCRYPT_COST = 12;
 
-export function generateApiKey(scope: Scope): { plaintext: string; prefix: string } {
+export function generateApiKey(scope: Scope, keyClass?: KeyClass): { plaintext: string; prefix: string } {
   const random = randomBytes(32).toString('base64url');
-  const plaintext = `${PREFIX_BY_SCOPE[scope]}${random}`;
+  const prefixTag = keyClass ? PREFIX_BY_CLASS[keyClass] : PREFIX_BY_SCOPE[scope];
+  const plaintext = `${prefixTag}${random}`;
   // Reuse splitApiKey to avoid duplicating the slice logic (AUTH-10).
   return { plaintext, prefix: splitApiKey(plaintext) };
 }

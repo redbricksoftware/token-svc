@@ -31,7 +31,7 @@ export const BREAKDOWN_GROUP = `${LLM_SLUG_EXPR}, ${MODEL_SLUG_EXPR}`;
 export const BREAKDOWN_SQL = `
   SELECT ${BREAKDOWN_COLUMNS}
     FROM usage_events ue ${BREAKDOWN_JOINS}
-   WHERE ue.org_id = $1 AND ue.occurred_at >= $2 AND ue.occurred_at < $3
+   WHERE ue.billing_org_id = $1 AND ue.occurred_at >= $2 AND ue.occurred_at < $3
    GROUP BY ${BREAKDOWN_GROUP}
    ORDER BY 1, 2
 `.trim();

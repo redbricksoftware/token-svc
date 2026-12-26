@@ -347,9 +347,24 @@ export class UsageService {
           ['year', periods.year],
         ];
 
+        let billingOrgId = orgId;
+        if (typeof em.query === 'function') {
+          try {
+            const orgRows = (await em.query(`SELECT billing_org_id FROM organizations WHERE id = $1`, [orgId])) as
+              | Array<{ billing_org_id?: string }>
+              | undefined;
+            if (Array.isArray(orgRows) && orgRows[0]?.billing_org_id) {
+              billingOrgId = orgRows[0].billing_org_id;
+            }
+          } catch {
+            billingOrgId = orgId;
+          }
+        }
+
         const event = await em.getRepository(UsageEvent).save(
           em.getRepository(UsageEvent).create({
             orgId,
+            billingOrgId,
             occurredAt,
             admittedAt,
             name: dto.name,

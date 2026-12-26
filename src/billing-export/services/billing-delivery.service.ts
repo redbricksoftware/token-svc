@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { TenantCryptoService } from '../../crypto/tenant-crypto.service.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash } from 'node:crypto';
 import { Repository } from 'typeorm';
@@ -127,7 +128,15 @@ export class BillingDeliveryService {
     @InjectRepository(Organization) private readonly orgRepo: Repository<Organization>,
     private readonly signedUrl: SignedUrlService,
     private readonly mail: MailService,
+    @Optional() private readonly tenantCrypto?: TenantCryptoService,
   ) {}
+
+  private async resolveBillingWebhookSecret(org: Organization): Promise<string | null> {
+    if (org.billingWebhookSecretEnc && this.tenantCrypto) {
+      return this.tenantCrypto.decryptForOrg(org.id, 'organizations.billing_webhook_secret', org.billingWebhookSecretEnc);
+    }
+    return org.billingWebhookSecret ?? null;
+  }
 
   /**
    * Called by JobsDispatcher for each deliver-billing job. Throws to retry.
@@ -145,7 +154,8 @@ export class BillingDeliveryService {
     const org = await this.orgRepo.findOne({ where: { id: job.orgId } });
     if (!org) throw new Error(`Organization ${job.orgId} not found`);
     if (!org.billingWebhookUrl) throw new BillingDeliveryError(BillingDeliveryFailureCode.WEBHOOK_CONFIG_MISSING, `billing_webhook_url missing for org ${org.id}`);
-    if (!org.billingWebhookSecret) throw new BillingDeliveryError(BillingDeliveryFailureCode.WEBHOOK_CONFIG_MISSING, `billing_webhook_secret missing for org ${org.id}`);
+    const billingSecret = await this.resolveBillingWebhookSecret(org);
+    if (!billingSecret) throw new BillingDeliveryError(BillingDeliveryFailureCode.WEBHOOK_CONFIG_MISSING, `billing_webhook_secret missing for org ${org.id}`);
 
     // BILL-4: use the stored breakdown (persisted at build time) rather than
     // re-querying usage_events. If the column is NULL (pre-migration rows),
@@ -209,7 +219,7 @@ export class BillingDeliveryService {
       org.billingWebhookUrl,
       {
         method: 'POST',
-        headers: signedWebhookHeaders(body, org.billingWebhookSecret, deriveBillingExportEventId(run.id, run.payloadHash)),
+        headers: signedWebhookHeaders(body, billingSecret, deriveBillingExportEventId(run.id, run.payloadHash)),
         body,
         signal: AbortSignal.timeout(timeoutMs),
       },

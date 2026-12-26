@@ -2,13 +2,16 @@ import { BadRequestException, Controller, Get, ParseUUIDPipe, Query, UseGuards }
 import { ApiOperation, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
+import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { serializeRun } from './admin-billing-export.controller.js';
 import { BillingExportService, BILLING_EXPORT_STATUSES } from '../services/billing-export.service.js';
 
 @ApiTags('admin · billing-exports')
 @ApiSecurity('adminKey')
-@UseGuards(AdminApiKeyGuard, ApiKeyThrottlerGuard)
+@UseGuards(AdminApiKeyGuard, PermissionGuard, ApiKeyThrottlerGuard)
+@RequirePermissions('billing:read')
 @SkipThrottle({ org: true })
 @Controller('v1/admin/billing-exports')
 export class AdminBillingExportsController {

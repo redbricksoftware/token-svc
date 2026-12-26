@@ -13,7 +13,8 @@ import {
   type TriggerBillingSubmissionDTO,
   type UpdateBillingTargetDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
-import { Repository } from 'typeorm';
+import { Optional } from '@nestjs/common';
+import { TenantCryptoService } from '../../crypto/tenant-crypto.service.js';
 import { MeterAggregationService } from '../../meters/services/meter-aggregation.service.js';
 import { CsvTemplateAdapter } from '../adapters/csv-template.adapter.js';
 import { HttpMappedAdapter } from '../adapters/http-mapped.adapter.js';
@@ -21,16 +22,18 @@ import { StripeSubmissionAdapter } from '../adapters/stripe-submission.adapter.j
 import { BillingSubmission } from '../entities/billing-submission.entity.js';
 import { BillingTarget } from '../entities/billing-target.entity.js';
 
+import { Repository } from 'typeorm';
+
 const MAX_ERROR_LEN = 2048;
 
 export function redactTargetConfig(config: BillingTargetConfigDTO): BillingTargetConfigDTO {
   if (config.type === 'HTTP_MAPPED') {
     const { authSecret, ...rest } = config;
-    return { ...rest, authSecretConfigured: Boolean(authSecret) };
+    return { ...rest, authSecretConfigured: Boolean(authSecret || config.authSecretConfigured) };
   }
   if (config.type === 'STRIPE') {
     const { apiKey, ...rest } = config;
-    return { ...rest, apiKeyConfigured: Boolean(apiKey) };
+    return { ...rest, apiKeyConfigured: Boolean(apiKey || config.apiKeyConfigured) };
   }
   return config;
 }
@@ -110,7 +113,27 @@ export class BillingTargetsService {
     private readonly csvAdapter: CsvTemplateAdapter,
     private readonly httpAdapter: HttpMappedAdapter,
     private readonly stripeAdapter: StripeSubmissionAdapter,
+    @Optional() private readonly tenantCrypto?: TenantCryptoService,
   ) {}
+
+  async encryptTargetConfig(orgId: string | null, config: BillingTargetConfigDTO): Promise<{ storedConfig: BillingTargetConfigDTO; configEnc: Buffer | null }> {
+    if (!this.tenantCrypto) return { storedConfig: config, configEnc: null };
+    const serialized = JSON.stringify(config);
+    const configEnc = orgId
+      ? await this.tenantCrypto.encryptForOrg(orgId, 'billing_targets.config', serialized)
+      : await this.tenantCrypto.encryptGlobal('billing_targets.config', serialized);
+    return { storedConfig: redactTargetConfig(config), configEnc };
+  }
+
+  async resolveTargetConfig(target: BillingTarget): Promise<BillingTargetConfigDTO> {
+    if (target.configEnc && this.tenantCrypto) {
+      const raw = target.orgId
+        ? await this.tenantCrypto.decryptForOrg(target.orgId, 'billing_targets.config', target.configEnc)
+        : await this.tenantCrypto.decryptGlobal('billing_targets.config', target.configEnc);
+      return JSON.parse(raw) as BillingTargetConfigDTO;
+    }
+    return target.config;
+  }
 
   listTargets(orgId?: string): Promise<BillingTarget[]> {
     return this.targetsRepo.find({
@@ -129,10 +152,12 @@ export class BillingTargetsService {
     return t;
   }
 
-  createTarget(dto: CreateBillingTargetDTO): Promise<BillingTarget> {
+  async createTarget(dto: CreateBillingTargetDTO): Promise<BillingTarget> {
     if (dto.config.type !== dto.type) {
       throw new BadRequestException(`config.type '${dto.config.type}' must match target type '${dto.type}'`);
     }
+    const clean = sanitizeTargetConfig(dto.config);
+    const { storedConfig, configEnc } = await this.encryptTargetConfig(dto.orgId ?? null, clean);
     return this.targetsRepo.save(
       this.targetsRepo.create({
         orgId: dto.orgId ?? null,
@@ -140,7 +165,8 @@ export class BillingTargetsService {
         type: dto.type,
         cadence: dto.cadence ?? undefined,
         isActive: dto.isActive ?? true,
-        config: sanitizeTargetConfig(dto.config),
+        config: storedConfig,
+        configEnc,
       }),
     );
   }
@@ -154,7 +180,11 @@ export class BillingTargetsService {
       if (dto.config.type !== t.type) {
         throw new BadRequestException(`config.type '${dto.config.type}' must match target type '${t.type}'`);
       }
-      t.config = mergeTargetConfig(t.config, dto.config);
+      const existingConfig = await this.resolveTargetConfig(t);
+      const merged = mergeTargetConfig(existingConfig, dto.config);
+      const { storedConfig, configEnc } = await this.encryptTargetConfig(t.orgId, merged);
+      t.config = storedConfig;
+      t.configEnc = configEnc;
     }
     return this.targetsRepo.save(t);
   }
@@ -173,13 +203,14 @@ export class BillingTargetsService {
     dryRun: boolean,
   ) {
     const summary = await this.agg.buildOrgPeriodSummary(orgId, from, to);
+    const cfg = await this.resolveTargetConfig(target);
     let result;
-    if (target.config.type === 'CSV_TEMPLATE') {
-      result = this.csvAdapter.execute(summary, target.config);
-    } else if (target.config.type === 'HTTP_MAPPED') {
-      result = await this.httpAdapter.execute(summary, target.config, idempotencyKey, dryRun);
+    if (cfg.type === 'CSV_TEMPLATE') {
+      result = this.csvAdapter.execute(summary, cfg);
+    } else if (cfg.type === 'HTTP_MAPPED') {
+      result = await this.httpAdapter.execute(summary, cfg, idempotencyKey, dryRun);
     } else {
-      result = await this.stripeAdapter.execute(summary, target.config, idempotencyKey, dryRun);
+      result = await this.stripeAdapter.execute(summary, cfg, idempotencyKey, dryRun);
     }
     return { summary, result };
   }

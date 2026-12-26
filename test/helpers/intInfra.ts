@@ -7,6 +7,7 @@ import { MIGRATIONS } from '../../src/migrations/index.js';
 
 export interface IntInfra {
   databaseUrl: string;
+  appDatabaseUrl: string;
   redisUrl: string;
 }
 
@@ -48,7 +49,10 @@ export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise
   if (!fs.existsSync(CONTAINERS_FILE)) {
     throw new Error('[intInfra] test/int/.containers.json missing — run via `npm run test:int` (jest-int.config.cjs globalSetup boots the shared containers).');
   }
-  const { databaseUrl, redisUrl } = JSON.parse(fs.readFileSync(CONTAINERS_FILE, 'utf8')) as IntInfra;
+  const { databaseUrl, redisUrl } = JSON.parse(fs.readFileSync(CONTAINERS_FILE, 'utf8')) as {
+    databaseUrl: string;
+    redisUrl: string;
+  };
   const workerId = Number(process.env.JEST_WORKER_ID ?? '1');
   const dbName = `int_w${workerId}`;
   const templateName = `int_tmpl_w${workerId}`;
@@ -58,6 +62,16 @@ export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise
   const admin = new DataSource({ type: 'postgres', url: databaseUrl });
   await admin.initialize();
   try {
+    await admin.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'token_svc_app') THEN
+          CREATE ROLE token_svc_app LOGIN PASSWORD 'token_svc_app_test'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+        END IF;
+      END
+      $$;
+    `);
     // Re-create the worker DB fresh on every acquire. WITH (FORCE) (postgres 13+)
     // terminates any pool connections the prior suite left open.
     await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
@@ -90,6 +104,10 @@ export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise
   const workerUrl = new URL(databaseUrl);
   workerUrl.pathname = `/${dbName}`;
 
+  const appWorkerUrl = new URL(workerUrl.toString());
+  appWorkerUrl.username = 'token_svc_app';
+  appWorkerUrl.password = 'token_svc_app_test';
+
   const redis = new URL(redisUrl);
   redis.pathname = `/${workerId}`;
   const workerRedisUrl = redis.toString();
@@ -102,5 +120,5 @@ export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise
     flushClient.disconnect();
   }
 
-  return { databaseUrl: workerUrl.toString(), redisUrl: workerRedisUrl };
+  return { databaseUrl: workerUrl.toString(), appDatabaseUrl: appWorkerUrl.toString(), redisUrl: workerRedisUrl };
 }

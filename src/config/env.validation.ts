@@ -9,6 +9,39 @@ export class EnvVars {
   @IsString()
   DATABASE_URL!: string;
 
+  @IsOptional()
+  @IsString()
+  DATABASE_MIGRATION_URL?: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  RLS_ENFORCE_ROLE_CHECK?: string;
+
+  @IsOptional()
+  @IsString()
+  TENANT_CRYPTO_KEK?: string;
+
+  @IsOptional()
+  @IsString()
+  TENANT_CRYPTO_KEK_ID?: string;
+
+  @IsOptional()
+  @IsString()
+  TENANT_CRYPTO_KEK_RING?: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  TENANT_CRYPTO_ENABLED?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  ORG_MAX_HIERARCHY_DEPTH?: number;
+
+  @IsOptional()
+  @IsIn(['bootstrap_only', 'legacy_full', 'disabled'])
+  BOOTSTRAP_KEY_MODE?: string;
+
   @IsString()
   REDIS_URL!: string;
 

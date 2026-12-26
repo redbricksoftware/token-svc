@@ -33,7 +33,9 @@ import { Llm } from './catalog/entities/llm.entity.js';
 import { Model } from './catalog/entities/model.entity.js';
 import { ModelPrice } from './catalog/entities/model-price.entity.js';
 import { OrgCreditPolicy } from './organizations/entities/org-credit-policy.entity.js';
+import { OrgHierarchyClosure } from './organizations/entities/org-hierarchy-closure.entity.js';
 import { Organization } from './organizations/entities/organization.entity.js';
+import { OrgEncryptionKey } from './crypto/org-encryption-key.entity.js';
 import { UsageEvent } from './usage/entities/usage-event.entity.js';
 import { UsageRollup } from './usage/entities/usage-rollup.entity.js';
 import { AiSettings } from './ai/entities/ai-settings.entity.js';
@@ -73,6 +75,8 @@ export const ENTITIES = [
   Model,
   ModelPrice,
   OrgCreditPolicy,
+  OrgHierarchyClosure,
+  OrgEncryptionKey,
   Organization,
   UsageEvent,
   UsageRollup,
@@ -84,7 +88,7 @@ export const DB_CONNECT_TIMEOUT_MS = parsePositiveIntEnv('DB_CONNECT_TIMEOUT_MS'
 
 export const AppDataSource = new DataSource({
   type: 'postgres',
-  url: process.env.DATABASE_URL,
+  url: process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL,
   entities: ENTITIES,
   migrations: MIGRATIONS,
   synchronize: false,

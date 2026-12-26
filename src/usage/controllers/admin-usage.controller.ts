@@ -104,20 +104,28 @@ export class AdminUsageController {
   }
 
   @Get(':orgId/breakdown')
-  @ApiOperation({ summary: 'Cost breakdown by VENDOR or MODEL' })
+  @ApiOperation({ summary: 'Cost breakdown by VENDOR or MODEL (supports hierarchy rollup via includeDescendants=true)' })
   @ApiQuery({ name: 'from', required: true, type: String, description: 'ISO-8601 lower bound (inclusive)' })
   @ApiQuery({ name: 'to', required: true, type: String, description: 'ISO-8601 upper bound (exclusive)' })
   @ApiQuery({ name: 'by', required: true, enum: ['VENDOR', 'MODEL'] })
+  @ApiQuery({ name: 'includeDescendants', required: false, type: Boolean })
+  @ApiQuery({ name: 'groupBy', required: false, enum: ['model', 'org', 'cost_center', 'erp_entity'] })
   async getBreakdown(
     @Param('orgId', new ParseUUIDPipe()) orgId: string,
     @Query('from') from: string,
     @Query('to') to: string,
     @Query('by') by: 'VENDOR' | 'MODEL',
+    @Query('includeDescendants') includeDescendantsRaw?: string,
+    @Query('groupBy') groupBy?: 'model' | 'org' | 'cost_center' | 'erp_entity',
   ): Promise<UsageBreakdownResponseDTO> {
     if (by !== 'VENDOR' && by !== 'MODEL') {
       throw new BadRequestException(`by must be one of VENDOR, MODEL`);
     }
     this.validateDateRange(from, to);
-    return this.aggregation.getBreakdownByDimension(orgId, from, to, by);
+    const includeDescendants = includeDescendantsRaw === 'true' || includeDescendantsRaw === '1';
+    if (!includeDescendants && !groupBy) {
+      return this.aggregation.getBreakdownByDimension(orgId, from, to, by);
+    }
+    return this.aggregation.getBreakdownByDimension(orgId, from, to, by, { includeDescendants, groupBy });
   }
 }

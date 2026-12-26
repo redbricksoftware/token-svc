@@ -6,6 +6,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { Server } from 'node:http';
 import supertestFn from 'supertest';
 import { DataSource } from 'typeorm';
+import { runAsAdmin } from '../src/db/rls/rls-context.js';
 import type { PublicLlmDTO, PublicModelDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { AppModule } from '../src/app.module.js';
 import { GlobalExceptionFilter } from '../src/exception.filter.js';
@@ -71,7 +72,7 @@ describe('What the admin console reads (e2e)', () => {
 
   describe('GET /v1/catalog/models', () => {
     it('without llm lists the models of every provider, each with its provider and current price', async () => {
-      await app.get(DataSource).query(`INSERT INTO models (llm_id, slug, display_name) SELECT id, 'aaa-without-a-price', 'No price' FROM llms WHERE slug = 'openai'`);
+      await runAsAdmin(() => app.get(DataSource).query(`INSERT INTO models (llm_id, slug, display_name) SELECT id, 'aaa-without-a-price', 'No price' FROM llms WHERE slug = 'openai'`));
       const { items: llms } = await get<List<PublicLlmDTO>>('/v1/catalog/llms');
       expect(llms.length).toBeGreaterThan(1);
       const perLlm = await Promise.all(llms.map((l) => get<List<PublicModelDTO>>(`/v1/catalog/models?llm=${l.slug}`)));

@@ -8,6 +8,8 @@ import type {
   SimulateMeterRateResponseDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
+import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import {
   CreateMeterDto,
@@ -21,7 +23,8 @@ import { MetersService } from '../services/meters.service.js';
 
 @ApiTags('admin · meters')
 @ApiSecurity('adminKey')
-@UseGuards(AdminApiKeyGuard, ApiKeyThrottlerGuard)
+@UseGuards(AdminApiKeyGuard, PermissionGuard, ApiKeyThrottlerGuard)
+@RequirePermissions('catalog:write')
 @SkipThrottle({ org: true })
 @Controller('v1/admin/meters')
 export class AdminMetersController {

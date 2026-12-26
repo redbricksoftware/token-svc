@@ -9,6 +9,9 @@ import { PlansEntitlementsAndRateCardTerms1700000000007 } from './1700000000007-
 import { FeatureDefinitions1700000000008 } from './1700000000008-feature-definitions.js';
 import { ApiKeyMcpRbac1700000000009 } from './1700000000009-api-key-mcp-rbac.js';
 import { SubmissionIdempotencyAndVoidAudit1700000000010 } from './1700000000010-submission-idempotency-and-void-audit.js';
+import { OrgHierarchyAndErpBilling1700000000011 } from './1700000000011-org-hierarchy-and-erp-billing.js';
+import { ScopedKeysAndTenantCrypto1700000000012 } from './1700000000012-scoped-keys-and-tenant-crypto.js';
+import { RowLevelSecurity1700000000013 } from './1700000000013-row-level-security.js';
 
 export const MIGRATIONS = [
   InitialSchema1700000000000,
@@ -22,4 +25,7 @@ export const MIGRATIONS = [
   FeatureDefinitions1700000000008,
   ApiKeyMcpRbac1700000000009,
   SubmissionIdempotencyAndVoidAudit1700000000010,
+  OrgHierarchyAndErpBilling1700000000011,
+  ScopedKeysAndTenantCrypto1700000000012,
+  RowLevelSecurity1700000000013,
 ];

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { runAsAdmin, runWithOrg } from '../../db/rls/rls-context.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Redis } from 'ioredis';
 import { Repository } from 'typeorm';
@@ -44,14 +45,16 @@ export class PeriodCloseCron {
     }
 
     const now = todayOverride ?? new Date();
-    const orgs: Array<{ org_id: string }> = await this.policyRepo.query(`SELECT org_id FROM org_credit_policy UNION SELECT org_id FROM credit_grants`);
+    const orgs: Array<{ org_id: string }> = await runAsAdmin(() =>
+      this.policyRepo.query(`SELECT org_id FROM org_credit_policy UNION SELECT org_id FROM credit_grants`),
+    );
 
     let closed = 0;
     let errors = 0;
 
     for (const { org_id: orgId } of orgs) {
       try {
-        await this.periodClose.closeThrough(orgId, now);
+        await runWithOrg(orgId, () => this.periodClose.closeThrough(orgId, now));
         closed++;
       } catch (err) {
         // BILL-13 precedent: one bad org does not abort the entire run.

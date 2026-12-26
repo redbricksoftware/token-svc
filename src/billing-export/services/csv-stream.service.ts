@@ -44,40 +44,63 @@ export class CsvStreamService {
     of: (qb: SelectQueryBuilder<object>) => SelectQueryBuilder<object>,
     more: Array<(row: Record<string, unknown>) => unknown> = [],
   ): AsyncGenerator<string, void, void> {
-    const stream = await of(
-      this.ds
-        .createQueryBuilder()
-        .select([
-          'ue.id AS id',
-          'ue.occurred_at AS occurred_at',
-          'ue.name AS name',
-          'ue.description AS description',
-          `${LLM_SLUG} AS llm_slug`,
-          `${MODEL_SLUG} AS model_slug`,
-          'ue.input_tokens AS input_tokens',
-          'ue.output_tokens AS output_tokens',
-          'ue.cache_write_tokens AS cache_write_tokens',
-          'ue.cache_read_tokens AS cache_read_tokens',
-          'ue.cost_cents AS cost_cents',
-        ])
-        .from('usage_events', 'ue')
-        .leftJoin('models', 'models', 'models.id = ue.model_id')
-        .leftJoin('llms', 'llms', 'llms.id = models.llm_id'),
-    )
-      .orderBy('ue.occurred_at', 'ASC')
-      .stream();
+    const useQueryRunner = typeof this.ds.createQueryRunner === 'function';
+    const qr = useQueryRunner ? this.ds.createQueryRunner() : null;
+    if (qr) {
+      await qr.connect();
+      await qr.startTransaction('READ COMMITTED');
+    }
 
+    let stream: AsyncIterable<unknown> | undefined;
     try {
+      const qbBase = qr ? this.ds.createQueryBuilder(qr) : this.ds.createQueryBuilder();
+      stream = await of(
+        qbBase
+          .select([
+            'ue.id AS id',
+            'ue.occurred_at AS occurred_at',
+            'ue.name AS name',
+            'ue.description AS description',
+            `${LLM_SLUG} AS llm_slug`,
+            `${MODEL_SLUG} AS model_slug`,
+            'ue.input_tokens AS input_tokens',
+            'ue.output_tokens AS output_tokens',
+            'ue.cache_write_tokens AS cache_write_tokens',
+            'ue.cache_read_tokens AS cache_read_tokens',
+            'ue.cost_cents AS cost_cents',
+          ])
+          .from('usage_events', 'ue')
+          .leftJoin('models', 'models', 'models.id = ue.model_id')
+          .leftJoin('llms', 'llms', 'llms.id = models.llm_id'),
+      )
+        .orderBy('ue.occurred_at', 'ASC')
+        .stream();
+
       for await (const row of stream) {
         yield csvLine(row as Record<string, unknown>, more) + '\n';
       }
-    } finally {
-      if (typeof (stream as { destroy?: (err?: Error) => void }).destroy === 'function') {
+      if (qr?.isTransactionActive) {
+        await qr.commitTransaction();
+      }
+    } catch (err) {
+      if (qr?.isTransactionActive) {
         try {
-          (stream as { destroy: () => void }).destroy();
+          await qr.rollbackTransaction();
+        } catch {
+          // Preserve original stream error.
+        }
+      }
+      throw err;
+    } finally {
+      if (stream && typeof (stream as unknown as { destroy?: (err?: Error) => void }).destroy === 'function') {
+        try {
+          (stream as unknown as { destroy: () => void }).destroy();
         } catch {
           // Intentionally ignored — stream is already being torn down.
         }
+      }
+      if (qr) {
+        await qr.release();
       }
     }
   }

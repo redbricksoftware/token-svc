@@ -1,8 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, IsNull, Not, Repository } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { BillingModeENUM, CreditBillingPeriodENUM, CreditOutagePolicyENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { OrgCreditPolicy, type StoredBillingTerms } from '../../organizations/entities/org-credit-policy.entity.js';
 import { CreditMeteringChange } from '../../credit/entities/credit-metering-change.entity.js';
 import { CreditMeteringENUM } from '../../credit/shared/credit-metering.enum.js';
@@ -25,6 +24,8 @@ export interface ResolvedCreditPolicy {
   weeklyCutoffCredits: bigint | null;
   dailyWarningCredits: bigint | null;
   weeklyWarningCredits: bigint | null;
+  outagePolicy?: CreditOutagePolicyENUM;
+  degradedCapCreditsMicro?: bigint | null;
   isDefault: boolean;
   metering?: CreditMeteringENUM;
   /** While a billing period switch waits: the terms that still hold. Read terms through {@link termsInForce}. */
@@ -50,6 +51,8 @@ export interface UpsertCreditPolicyInput {
   weeklyCutoffCredits?: bigint | null;
   dailyWarningCredits?: bigint | null;
   weeklyWarningCredits?: bigint | null;
+  outagePolicy?: CreditOutagePolicyENUM;
+  degradedCapCreditsMicro?: bigint | null;
 }
 
 /** Whether the plan promises a metered org more credits for this period than were granted so far. */
@@ -124,6 +127,8 @@ function toResolved(row: OrgCreditPolicy): ResolvedCreditPolicy {
     weeklyCutoffCredits: row.weeklyCutoffCredits,
     dailyWarningCredits: row.dailyWarningCredits,
     weeklyWarningCredits: row.weeklyWarningCredits,
+    outagePolicy: row.outagePolicy ?? CreditOutagePolicyENUM.FAIL_CLOSED,
+    degradedCapCreditsMicro: row.degradedCapCreditsMicro ?? null,
     isDefault: false,
     metering: row.metering,
     prior: row.priorTerms && row.priorTermsUntil ? { until: row.priorTermsUntil, terms: fromStored(row.priorTerms) } : null,

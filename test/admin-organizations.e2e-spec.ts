@@ -2,6 +2,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
+import { runAsAdmin } from '../src/db/rls/rls-context.js';
 import { AppModule } from '../src/app.module.js';
 import { GlobalExceptionFilter } from '../src/exception.filter.js';
 import type { Server } from 'node:http';
@@ -36,11 +37,13 @@ describe('Admin org API-key revoke — IDOR (e2e)', () => {
     const ds: DataSource = app.get(DataSource);
     adminKey = await seedAdminApiKey();
 
-    await ds.query(
-      `INSERT INTO organizations (id, name, is_active, created_at, updated_at)
-       VALUES ($1, 'Org A', true, now(), now()),
-              ($2, 'Org B', true, now(), now())`,
-      [orgA, orgB],
+    await runAsAdmin(() =>
+      ds.query(
+        `INSERT INTO organizations (id, name, root_org_id, billing_org_id, credit_pool_org_id, is_active, created_at, updated_at)
+         VALUES ($1, 'Org A', $1, $1, $1, true, now(), now()),
+                ($2, 'Org B', $2, $2, $2, true, now(), now())`,
+        [orgA, orgB],
+      ),
     );
   });
 
@@ -58,7 +61,7 @@ describe('Admin org API-key revoke — IDOR (e2e)', () => {
 
     // The key under org A remains active (not revoked).
     const ds: DataSource = app.get(DataSource);
-    const [row] = await ds.query<RevokedAtRow[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [keyId]);
+    const [row] = await runAsAdmin(() => ds.query<RevokedAtRow[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [keyId]));
     expect(row.revoked_at).toBeNull();
   });
 
@@ -74,7 +77,7 @@ describe('Admin org API-key revoke — IDOR (e2e)', () => {
     await server.delete(`/v1/admin/organizations/${orgA}/api-keys/${keyId}`).set('X-Admin-Key', adminKey).expect(200);
 
     const ds: DataSource = app.get(DataSource);
-    const [row] = await ds.query<RevokedAtRow[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [keyId]);
+    const [row] = await runAsAdmin(() => ds.query<RevokedAtRow[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [keyId]));
     expect(row.revoked_at).not.toBeNull();
   });
 });

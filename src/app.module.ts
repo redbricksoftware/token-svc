@@ -3,9 +3,13 @@ import { BullModule } from '@nestjs/bullmq';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { AppLoggerModule } from './shared/logger.js';
 import { validateEnv } from './config/env.validation.js';
 import { DB_STATEMENT_TIMEOUT_MS, DB_CONNECT_TIMEOUT_MS } from './data-source.js';
+import { CryptoModule } from './crypto/crypto.module.js';
+import { RlsModule } from './db/rls/rls.module.js';
+import { installRlsOnDataSource } from './db/rls/rls-query-runner.js';
 import { AuthModule } from './auth/auth.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
@@ -51,6 +55,12 @@ import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
             : false,
         extra: { min: 2, max: 10, statement_timeout: DB_STATEMENT_TIMEOUT_MS, connectionTimeoutMillis: DB_CONNECT_TIMEOUT_MS },
       }),
+      dataSourceFactory: async (options) => {
+        if (!options) throw new Error('TypeORM DataSource options missing');
+        const ds = new DataSource(options);
+        await ds.initialize();
+        return installRlsOnDataSource(ds);
+      },
     }),
     BullModule.forRootAsync({
       imports: [BullConnectionModule],
@@ -59,6 +69,8 @@ import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
     }),
     ScheduleModule.forRoot(),
     RedisModule,
+    CryptoModule,
+    RlsModule,
     ApiKeyThrottlerModule,
     HealthModule,
     AuthModule,

@@ -91,5 +91,9 @@ export function toCreditPolicyDTO(
     meteringReason: latestMeteringChange?.reason ?? null,
     meteringChangedAt: latestMeteringChange?.changedAt ? latestMeteringChange.changedAt.toISOString() : null,
     meteringChangedBy: latestMeteringChange?.changedBy ?? null,
+    ...(p.outagePolicy !== undefined ? { outagePolicy: p.outagePolicy } : {}),
+    ...(p.degradedCapCreditsMicro !== undefined
+      ? { degradedCapCreditsMicro: p.degradedCapCreditsMicro === null ? null : p.degradedCapCreditsMicro.toString() }
+      : {}),
   };
 }

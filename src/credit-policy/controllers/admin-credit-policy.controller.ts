@@ -4,6 +4,8 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { CreditVerdictDTO } from '../../dto/creditCheck.dto.js';
 import { CreditPolicyDTO } from '../../dto/creditPolicy.dto.js';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
+import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { CreditGateService } from '../services/credit-gate.service.js';
 import { BILLING_TERMS_FIELDS, CreditPolicyService, type UpsertCreditPolicyInput } from '../services/credit-policy.service.js';
@@ -31,7 +33,8 @@ function touchesBillingTerms(dto: UpdateCreditPolicyDto): boolean {
 
 @ApiTags('admin · credit policy')
 @ApiSecurity('adminKey')
-@UseGuards(AdminApiKeyGuard, ApiKeyThrottlerGuard)
+@UseGuards(AdminApiKeyGuard, PermissionGuard, ApiKeyThrottlerGuard)
+@RequirePermissions('credit:read')
 @SkipThrottle({ org: true })
 @Controller('v1/admin/organizations/:orgId/credit')
 export class AdminCreditPolicyController {
@@ -77,6 +80,8 @@ export class AdminCreditPolicyController {
       ...(dto.weeklyCutoffCredits !== undefined ? { weeklyCutoffCredits: dto.weeklyCutoffCredits === null ? null : BigInt(dto.weeklyCutoffCredits) } : {}),
       ...(dto.dailyWarningCredits !== undefined ? { dailyWarningCredits: dto.dailyWarningCredits === null ? null : BigInt(dto.dailyWarningCredits) } : {}),
       ...(dto.weeklyWarningCredits !== undefined ? { weeklyWarningCredits: dto.weeklyWarningCredits === null ? null : BigInt(dto.weeklyWarningCredits) } : {}),
+      ...(dto.outagePolicy !== undefined ? { outagePolicy: dto.outagePolicy } : {}),
+      ...(dto.degradedCapCreditsMicro !== undefined ? { degradedCapCreditsMicro: dto.degradedCapCreditsMicro === null ? null : BigInt(dto.degradedCapCreditsMicro) } : {}),
     };
     const updated = touchesBillingTerms(dto) ? await this.periodClose.changeTerms(orgId, change) : await this.policy.upsert(orgId, change);
     return toCreditPolicyDTO(updated);

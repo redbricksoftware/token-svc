@@ -49,7 +49,7 @@ describe('a start that fails', () => {
   });
 
   describe('because the first admin key cannot be saved', () => {
-    const url = new URL(process.env.DATABASE_URL!);
+    const url = new URL(process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL!);
     url.pathname = '/postgres'; // beside the database of the other suites
     const db = new DataSource({ type: 'postgres', url: url.href });
     beforeAll(async () => {

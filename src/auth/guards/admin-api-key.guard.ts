@@ -43,7 +43,13 @@ export class AdminApiKeyGuard implements CanActivate {
     const record = await this.apiKeys.verify(key);
     if (!record || record.scope !== 'admin') throw new UnauthorizedException('Invalid admin key');
     req.apiKeyId = record.id;
-    req.apiKey = { id: record.id, scope: record.scope };
+    req.apiKey = {
+      id: record.id,
+      scope: record.scope,
+      keyClass: record.keyClass,
+      scopeMode: record.scopeMode,
+      permissions: record.permissions,
+    };
     return true;
   }
 }

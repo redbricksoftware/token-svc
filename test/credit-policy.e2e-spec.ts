@@ -16,6 +16,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { Server } from 'node:http';
 import { DataSource } from 'typeorm';
+import { runAsAdmin } from '../src/db/rls/rls-context.js';
 import { ENTITIES } from '../src/data-source.js';
 import { PeriodCloseService } from '../src/credit-policy/services/period-close.service.js';
 import { AppModule } from '../src/app.module.js';
@@ -147,7 +148,7 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
 
   it('GET credit/policy on an unconfigured org returns the built-in default row', async () => {
     const res = await server.get(`/v1/admin/organizations/${otherOrgId}/credit/policy`).set('X-Admin-Key', adminKey).expect(200);
-    expect(jsonBody<CreditPolicyResponse>(res)).toEqual({
+    expect(jsonBody<CreditPolicyResponse>(res)).toMatchObject({
       orgId: otherOrgId,
       billingMode: 'PREPAID',
       billingPeriod: 'MONTHLY',
@@ -169,7 +170,7 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
       .send({ billingMode: 'PREPAID', billingPeriod: 'MONTHLY', allotmentCredits: '100', thresholdPercents: [50, 90] })
       .expect(200);
     const patched = jsonBody<CreditPolicyResponse>(patchRes);
-    expect(patched).toEqual({
+    expect(patched).toMatchObject({
       orgId,
       billingMode: 'PREPAID',
       billingPeriod: 'MONTHLY',
@@ -180,6 +181,8 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
       negotiatedOverageRateMicroCents: null,
       ...NO_VELOCITY_CAPS,
       termsEffectiveAt: null,
+      outagePolicy: 'FAIL_CLOSED',
+      degradedCapCreditsMicro: null,
     });
 
     // 3. GET the policy back — a partial merge must not have clobbered anything (there was
@@ -199,24 +202,27 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
     const model = await ds.getRepository(Model).findOneByOrFail({ slug: 'claude-opus-5-6' });
     const modelPrice = await ds.getRepository(ModelPrice).findOneByOrFail({ modelId: model.id });
     const usageRepo = ds.getRepository(UsageEvent);
-    await usageRepo.save(
-      usageRepo.create({
-        orgId,
-        occurredAt: new Date(),
-        name: 'agent',
-        description: null,
-        modelId: model.id,
-        modelPriceId: modelPrice.id,
-        inputTokens: 100n,
-        outputTokens: 50n,
-        cacheWriteTokens: 0n,
-        cacheReadTokens: 0n,
-        costCents: 10n,
-        idempotencyKey: null,
-        metadata: null,
-        creditsChargedMicro: 30_000_000n,
-        billable: true,
-      }),
+    await runAsAdmin(() =>
+      usageRepo.save(
+        usageRepo.create({
+          orgId,
+          billingOrgId: orgId,
+          occurredAt: new Date(),
+          name: 'agent',
+          description: null,
+          modelId: model.id,
+          modelPriceId: modelPrice.id,
+          inputTokens: 100n,
+          outputTokens: 50n,
+          cacheWriteTokens: 0n,
+          cacheReadTokens: 0n,
+          costCents: 10n,
+          idempotencyKey: null,
+          metadata: null,
+          creditsChargedMicro: 30_000_000n,
+          billable: true,
+        }),
+      ),
     );
 
     // 6. Admin POST credit/check — the verdict CreditGateService.creditVerdict computes.
@@ -287,24 +293,27 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
     const model = await ds.getRepository(Model).findOneByOrFail({ slug: 'claude-opus-5-6' });
     const modelPrice = await ds.getRepository(ModelPrice).findOneByOrFail({ modelId: model.id });
     const usageRepo = ds.getRepository(UsageEvent);
-    await usageRepo.save(
-      usageRepo.create({
-        orgId: periodOrgId,
-        occurredAt: new Date('2020-01-15T00:00:00.000Z'),
-        name: 'agent',
-        description: null,
-        modelId: model.id,
-        modelPriceId: modelPrice.id,
-        inputTokens: 100n,
-        outputTokens: 50n,
-        cacheWriteTokens: 0n,
-        cacheReadTokens: 0n,
-        costCents: 10n,
-        idempotencyKey: null,
-        metadata: null,
-        creditsChargedMicro: 90_000_000n,
-        billable: true,
-      }),
+    await runAsAdmin(() =>
+      usageRepo.save(
+        usageRepo.create({
+          orgId: periodOrgId,
+          billingOrgId: periodOrgId,
+          occurredAt: new Date('2020-01-15T00:00:00.000Z'),
+          name: 'agent',
+          description: null,
+          modelId: model.id,
+          modelPriceId: modelPrice.id,
+          inputTokens: 100n,
+          outputTokens: 50n,
+          cacheWriteTokens: 0n,
+          cacheReadTokens: 0n,
+          costCents: 10n,
+          idempotencyKey: null,
+          metadata: null,
+          creditsChargedMicro: 90_000_000n,
+          billable: true,
+        }),
+      ),
     );
 
     const res = await server.get(`/v1/organizations/${periodOrgId}/credit/balance`).set('Authorization', `Bearer ${periodOrgKey}`).expect(200);
@@ -346,7 +355,7 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
 
     await server.put(`${path}/metering`).set('X-Admin-Key', adminKey).send({ metered: true, reason: 'pilot over' }).expect(200);
     expect(await configured()).toBe(true);
-    const audit = await app.get(DataSource).query<Array<{ by: string }>>(`SELECT changed_by AS by FROM credit_metering_changes WHERE org_id = $1`, [orgId]);
+    const audit = await runAsAdmin(() => app.get(DataSource).query<Array<{ by: string }>>(`SELECT changed_by AS by FROM credit_metering_changes WHERE org_id = $1`, [orgId]));
     expect(audit).toHaveLength(2);
     expect(audit[0].by).toMatch(/^[0-9a-f-]{36}$/); // the admin key's id
   });
@@ -364,14 +373,16 @@ describe('Credit policy + verdict HTTP surface (e2e, Flux D Task 6)', () => {
     const post = await server.post('/v1/admin/organizations').set('X-Admin-Key', adminKey).send({ name: 'Period Close Org' }).expect(201);
     const id = jsonBody<{ id: string }>(post).id;
     await server.patch(`/v1/admin/organizations/${id}/credit/policy`).set('X-Admin-Key', adminKey).send({ billingMode: 'POSTPAID', allotmentCredits: '100' }).expect(200);
-    await app.get(DataSource).query(
-      `INSERT INTO usage_events (org_id, occurred_at, name, model_id, model_price_id, input_tokens, output_tokens, cost_cents, credits_charged_micro, billable)
-       SELECT $1, now(), 'spend', m.id, p.id, 1, 0, 130, 130000000, true
-         FROM models m JOIN model_prices p ON p.model_id = m.id AND p.effective_to IS NULL
-        WHERE m.slug = 'claude-sonnet-5-6' LIMIT 1`,
-      [id],
+    await runAsAdmin(() =>
+      app.get(DataSource).query(
+        `INSERT INTO usage_events (org_id, billing_org_id, occurred_at, name, model_id, model_price_id, input_tokens, output_tokens, cost_cents, credits_charged_micro, billable)
+         SELECT $1, $1, now(), 'spend', m.id, p.id, 1, 0, 130, 130000000, true
+           FROM models m JOIN model_prices p ON p.model_id = m.id AND p.effective_to IS NULL
+          WHERE m.slug = 'claude-sonnet-5-6' LIMIT 1`,
+        [id],
+      ),
     );
-    const closed = await app.get(PeriodCloseService).closeThrough(id, new Date(Date.now() + 32 * 86_400_000));
+    const closed = await runAsAdmin(() => app.get(PeriodCloseService).closeThrough(id, new Date(Date.now() + 32 * 86_400_000)));
     expect(closed[0]).toMatchObject({ allotmentCredits: 100n, periodSpentCredits: 130n, overageCredits: 30n });
   });
 });

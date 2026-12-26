@@ -12,16 +12,37 @@ const PROJECT_ROOT = path.join(moduleDir, '..', '..');
 export default async function globalSetup() {
   const [pg, redis] = await Promise.all([new PostgreSqlContainer('postgres:15').start(), new RedisContainer('redis:7').start()]);
 
-  // Run migrations by shelling out to the typeorm ESM CLI rather than importing
-  // the migration TS modules here: jest globalSetup is loaded as native ESM
-  // (no jest resolver / moduleNameMapper), so it cannot import `src/migrations`
-  // from source. The CLI runs ts-node-esm in its own process and reads
-  // DATABASE_URL (data-source.ts sets migrationsTransactionMode:'each').
+  const ownerUri = pg.getConnectionUri();
+  // Create the dedicated non-superuser, NOBYPASSRLS runtime role before running migrations
+  // so migration 1700000000013 grants least-privilege access to token_svc_app.
+  const { Client } = await import('pg');
+  const pgClient = new Client({ connectionString: ownerUri });
+  await pgClient.connect();
+  try {
+    await pgClient.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'token_svc_app') THEN
+          CREATE ROLE token_svc_app LOGIN PASSWORD 'token_svc_app_test'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+        END IF;
+      END
+      $$;
+    `);
+  } finally {
+    await pgClient.end();
+  }
+
+  // Run migrations by shelling out to the typeorm ESM CLI as the owner role.
   execFileSync(path.join(PROJECT_ROOT, 'node_modules', '.bin', 'typeorm-ts-node-esm'), ['migration:run', '-d', 'src/data-source.ts'], {
     cwd: PROJECT_ROOT,
-    env: { ...process.env, DATABASE_URL: pg.getConnectionUri() },
+    env: { ...process.env, DATABASE_URL: ownerUri, DATABASE_MIGRATION_URL: ownerUri },
     stdio: 'inherit',
   });
+
+  const appUrl = new URL(ownerUri);
+  appUrl.username = 'token_svc_app';
+  appUrl.password = 'token_svc_app_test';
 
   // Stash container handles on global so teardown can stop them
   (global as Record<string, unknown>).__PG_CONTAINER__ = pg;
@@ -31,7 +52,8 @@ export default async function globalSetup() {
   fs.writeFileSync(
     CONTAINERS_FILE,
     JSON.stringify({
-      databaseUrl: pg.getConnectionUri(),
+      databaseUrl: appUrl.toString(),
+      migrationDatabaseUrl: ownerUri,
       redisUrl: redis.getConnectionUrl(),
     }),
   );

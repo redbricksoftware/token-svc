@@ -3,7 +3,9 @@ import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Redis } from 'ioredis';
 import { Repository } from 'typeorm';
+import { OrgBillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { Organization } from '../../organizations/entities/organization.entity.js';
+import { runAsAdmin, runWithOrgSubtree } from '../../db/rls/rls-context.js';
 import { startOfMonthUTC } from '../../shared/period.helpers.js';
 import { REDIS_CLIENT } from '../../shared/redis.client.js';
 import { tryAcquireCronLease } from '../../shared/cron-leader.helper.js';
@@ -72,8 +74,10 @@ export class BillingExportCron {
     // min(31,31)=31, which never matches any day in February.
     const daysInCurrentMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).getUTCDate();
 
-    // All active orgs — filter by clamped day in-process.
-    const orgs = await this.orgRepo.find({ where: { isActive: true } });
+    // All active INDEPENDENT billing entities — ROLL_UP_TO_PARENT children roll into their billingOrgId (zero double-billing).
+    const orgs = await runAsAdmin(() =>
+      this.orgRepo.find({ where: { isActive: true, billingMode: OrgBillingModeENUM.INDEPENDENT } }),
+    );
 
     let triggered = 0;
     let skipped = 0;
@@ -85,16 +89,18 @@ export class BillingExportCron {
       if (exportDay !== dayUtc) continue;
 
       try {
-        // BILL-12: skip if the period has 0 usage events (no $0 webhook).
-        const hasEvents = (await this.periodHasEvents(org.id, periodStart)) || (await this.hasLateUsage(org.id, periodStart));
-        if (!hasEvents) {
-          this.logger.log(`token_svc.billing_export.cron org=${org.id} period=${periodStart.toISOString()} skipped=zero_usage`);
-          skipped++;
-          continue;
-        }
+        await runWithOrgSubtree(org.id, async () => {
+          // BILL-12: skip if the period has 0 usage events (no $0 webhook).
+          const hasEvents = (await this.periodHasEvents(org.id, periodStart)) || (await this.hasLateUsage(org.id, periodStart));
+          if (!hasEvents) {
+            this.logger.log(`token_svc.billing_export.cron org=${org.id} period=${periodStart.toISOString()} skipped=zero_usage`);
+            skipped++;
+            return;
+          }
 
-        const result = await this.billingExport.enqueueIfMissing(org.id, periodStart);
-        if (!result.skipped) triggered++;
+          const result = await this.billingExport.enqueueIfMissing(org.id, periodStart);
+          if (!result.skipped) triggered++;
+        });
       } catch (err) {
         // BILL-13: one bad org does not abort the entire run.
         errors++;

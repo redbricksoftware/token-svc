@@ -14,6 +14,7 @@ import {
   EvaluateMeterThresholdsJob,
 } from './job-payloads.js';
 import { JOB_NAMES, QUEUE_NAME } from './queue.constants.js';
+import { runWithOrg, runWithOrgSubtree } from '../db/rls/rls-context.js';
 
 /**
  * Single dispatcher Processor for the token-svc-jobs queue.
@@ -43,28 +44,37 @@ export class JobsDispatcher extends WorkerHost {
 
   async process(job: Job): Promise<void> {
     switch (job.name) {
-      case JOB_NAMES.DELIVER_BILLING:
-        // attemptsMade is the count of PRIOR failed attempts (0 on first run), so
-        // the current attempt number is attemptsMade + 1 (billingdeliv-1-4, same
-        // convention as DELIVER_CREDIT_ALERT below). Threaded into deliver() so
-        // the delivered row records the authoritative attempt count.
-        await this.billingDelivery.deliver(job.data as DeliverBillingJob, job.attemptsMade + 1);
+      case JOB_NAMES.DELIVER_BILLING: {
+        const data = job.data as DeliverBillingJob;
+        await runWithOrgSubtree(data.orgId, () =>
+          this.billingDelivery.deliver(data, job.attemptsMade + 1),
+        );
         return;
-      case JOB_NAMES.EVALUATE_CREDIT_THRESHOLDS:
-        await this.creditEvaluator.evaluate(job.data as EvaluateCreditThresholdsJob);
+      }
+      case JOB_NAMES.EVALUATE_CREDIT_THRESHOLDS: {
+        const data = job.data as EvaluateCreditThresholdsJob;
+        await runWithOrg(data.orgId, () => this.creditEvaluator.evaluate(data));
         return;
-      case JOB_NAMES.DELIVER_CREDIT_ALERT:
-        // attemptsMade is the count of PRIOR failed attempts (0 on first run), so
-        // the current attempt number is attemptsMade + 1 (token-svc-01-F6, same
-        // convention the retired cents DELIVER_ALERT used).
-        await this.creditAlertDelivery.deliver(job.data as DeliverCreditAlertJob, job.attemptsMade + 1);
+      }
+      case JOB_NAMES.DELIVER_CREDIT_ALERT: {
+        const data = job.data as DeliverCreditAlertJob;
+        await runWithOrg(data.orgId, () =>
+          this.creditAlertDelivery.deliver(data, job.attemptsMade + 1),
+        );
         return;
-      case JOB_NAMES.EVALUATE_METER_THRESHOLDS:
-        await this.meterEvaluator.evaluate(job.data as EvaluateMeterThresholdsJob);
+      }
+      case JOB_NAMES.EVALUATE_METER_THRESHOLDS: {
+        const data = job.data as EvaluateMeterThresholdsJob;
+        await runWithOrg(data.orgId, () => this.meterEvaluator.evaluate(data));
         return;
-      case JOB_NAMES.DELIVER_METER_ALERT:
-        await this.meterAlertDelivery.deliver(job.data as DeliverMeterAlertJob, job.attemptsMade + 1);
+      }
+      case JOB_NAMES.DELIVER_METER_ALERT: {
+        const data = job.data as DeliverMeterAlertJob;
+        await runWithOrg(data.orgId, () =>
+          this.meterAlertDelivery.deliver(data, job.attemptsMade + 1),
+        );
         return;
+      }
       default:
         // Log a warning so a future job-name typo or renamed constant does not
         // silently vanish. BullMQ marks the job `completed` after process() returns;

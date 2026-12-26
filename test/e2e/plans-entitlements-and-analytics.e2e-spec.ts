@@ -160,7 +160,7 @@ describe('Plans, Entitlements, Rate Card Commitments & Meter Analytics (e2e)', (
     const now = new Date();
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-    const eventTime = new Date(monthStart.getTime() + 3_600_000).toISOString();
+    const eventTime = new Date(Math.max(monthStart.getTime() + 1_000, now.getTime() - 60_000)).toISOString();
 
     res = await server
       .post('/v1/meter-events/batch')

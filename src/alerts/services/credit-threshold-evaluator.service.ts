@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { runAsAdmin } from '../../db/rls/rls-context.js';
 import { InjectQueue } from '@nestjs/bullmq';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
@@ -219,7 +220,7 @@ export class CreditThresholdEvaluatorService {
       return; // silent skip — another pod holds the lease
     }
     try {
-      await this.reconcileUndelivered();
+      await runAsAdmin(() => this.reconcileUndelivered());
     } catch (err) {
       this.logger.error('reconcileUndeliveredCron failed', err instanceof Error ? err.stack : String(err));
     }

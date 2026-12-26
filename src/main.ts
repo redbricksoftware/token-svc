@@ -11,6 +11,7 @@ import { applyRequestDeadlineMiddleware } from './shared/request-deadline.middle
 import { installProcessGuards, logFatal } from './process-guards.js';
 import { enableShutdown } from './shutdown.js';
 import { assertMailProductionConfig } from './notifications/mail-startup-assertions.js';
+import { runUnauthenticated } from './db/rls/rls-context.js';
 
 assertMailProductionConfig();
 
@@ -44,6 +45,10 @@ async function bootstrap() {
 
   applySecurityMiddleware(app);
   applyRequestDeadlineMiddleware(app);
+  // Isolate every incoming HTTP request in a fail-closed AsyncLocalStorage RLS frame.
+  app.use((_req: unknown, _res: unknown, next: () => void) => {
+    runUnauthenticated(next);
+  });
 
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.useGlobalFilters(new GlobalExceptionFilter());

@@ -1,7 +1,6 @@
 import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryColumn, UpdateDateColumn, type Relation } from 'typeorm';
 import { bigintTransformer } from '../../shared/bigint.transformer.js';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
-import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { BillingModeENUM, CreditBillingPeriodENUM, CreditOutagePolicyENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditMeteringENUM } from '../../credit/shared/credit-metering.enum.js';
 import { Organization } from './organization.entity.js';
 
@@ -78,6 +77,18 @@ export class OrgCreditPolicy {
 
   @Column({ name: 'prior_terms_until', type: 'timestamptz', nullable: true })
   priorTermsUntil!: Date | null;
+
+  @Column({
+    name: 'outage_policy',
+    type: 'enum',
+    enum: CreditOutagePolicyENUM,
+    enumName: 'credit_outage_policy',
+    default: CreditOutagePolicyENUM.FAIL_CLOSED,
+  })
+  outagePolicy!: CreditOutagePolicyENUM;
+
+  @Column({ name: 'degraded_cap_credits_micro', type: 'bigint', nullable: true, transformer: bigintTransformer })
+  degradedCapCreditsMicro!: bigint | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' }) createdAt!: Date;
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' }) updatedAt!: Date;

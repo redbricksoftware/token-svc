@@ -7,6 +7,9 @@ import { attachPrincipalToRequest, type McpPrincipal, type McpRequestLike } from
 export interface AuthApiKeyInfo {
   id: string;
   scope: 'org' | 'admin';
+  keyClass?: 'org_runtime' | 'org_admin' | 'platform_ops';
+  scopeMode?: 'single_org' | 'org_subtree' | 'platform';
+  permissions?: string[];
 }
 
 export interface RequestWithApiAuth extends Request {

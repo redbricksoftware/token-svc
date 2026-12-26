@@ -18,6 +18,7 @@ import { CreditReservationReaperScheduler } from './schedulers/credit-reservatio
 import { AdminCreditPolicyController } from './controllers/admin-credit-policy.controller.js';
 import { OrgCreditController } from './controllers/org-credit.controller.js';
 import { CreditReservationController } from './controllers/credit-reservation.controller.js';
+import { OrgCreditReservationController } from './controllers/org-credit-reservation.controller.js';
 
 @Module({
   imports: [
@@ -33,7 +34,7 @@ import { CreditReservationController } from './controllers/credit-reservation.co
       CreditLimitChange,
     ]),
   ],
-  controllers: [AdminCreditPolicyController, OrgCreditController, CreditReservationController],
+  controllers: [AdminCreditPolicyController, OrgCreditController, CreditReservationController, OrgCreditReservationController],
   providers: [
     CreditPolicyService,
     CreditGateService,

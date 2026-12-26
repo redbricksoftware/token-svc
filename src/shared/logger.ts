@@ -26,6 +26,10 @@ const REDACT_PATHS = [
   '*.token',
   'alertWebhookSecret',
   'billingWebhookSecret',
+  'alertWebhookSecretEnc',
+  'billingWebhookSecretEnc',
+  'wrappedDek',
+  'configEnc',
 ];
 
 function sanitizeError(err: unknown, seen = new WeakSet<object>()): Record<string, unknown> {

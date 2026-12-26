@@ -15,6 +15,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
+import { runAsAdmin } from '../src/db/rls/rls-context.js';
 import type { Server } from 'node:http';
 import { AppModule } from '../src/app.module.js';
 import { GlobalExceptionFilter } from '../src/exception.filter.js';
@@ -106,7 +107,7 @@ describe('Admin API-key issue + revoke (e2e) — AUTH-5', () => {
     expect(res.status).toBe(201);
     const { id, plaintext } = jsonBody<IssuedKeyResponse>(res);
 
-    const [row] = await ds.query<ApiKeyRow[]>(`SELECT id, key_hash, key_prefix, scope, revoked_at, name FROM api_keys WHERE id = $1`, [id]);
+    const [row] = await runAsAdmin(() => ds.query<ApiKeyRow[]>(`SELECT id, key_hash, key_prefix, scope, revoked_at, name FROM api_keys WHERE id = $1`, [id]));
 
     expect(row).toBeDefined();
     // keyHash must be a bcrypt hash — never the plaintext
@@ -168,7 +169,7 @@ describe('Admin API-key issue + revoke (e2e) — AUTH-5', () => {
 
     // First revoke
     await server.delete(`/v1/admin/api-keys/${id}`).set('X-Admin-Key', adminKey).expect(200);
-    const [rowAfterFirst] = await ds.query<Pick<ApiKeyRow, 'revoked_at'>[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [id]);
+    const [rowAfterFirst] = await runAsAdmin(() => ds.query<Pick<ApiKeyRow, 'revoked_at'>[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [id]));
     const firstRevokedAt = rowAfterFirst.revoked_at;
     expect(firstRevokedAt).not.toBeNull();
 
@@ -177,7 +178,7 @@ describe('Admin API-key issue + revoke (e2e) — AUTH-5', () => {
 
     // Second revoke — idempotent
     await server.delete(`/v1/admin/api-keys/${id}`).set('X-Admin-Key', adminKey).expect(200);
-    const [rowAfterSecond] = await ds.query<Pick<ApiKeyRow, 'revoked_at'>[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [id]);
+    const [rowAfterSecond] = await runAsAdmin(() => ds.query<Pick<ApiKeyRow, 'revoked_at'>[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [id]));
 
     // revoked_at must be identical — the timestamp was not overwritten.
     // toEqual (not toBe) for value equality: both are string rows from separate queries.
@@ -232,7 +233,7 @@ describe('Admin API-key issue + revoke (e2e) — AUTH-5', () => {
     expect(jsonBody<RevokeResponse>(revokeRes).revoked).toBe(true);
 
     // 4. Verify revokedAt was set in the DB
-    const [row] = await ds.query<Pick<ApiKeyRow, 'revoked_at'>[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [newKeyId]);
+    const [row] = await runAsAdmin(() => ds.query<Pick<ApiKeyRow, 'revoked_at'>[]>(`SELECT revoked_at FROM api_keys WHERE id = $1`, [newKeyId]));
     expect(row.revoked_at).not.toBeNull();
 
     // 5. The revoked key now fails (verify() filters revokedAt IS NULL)
