@@ -54,9 +54,15 @@ export class StripeSubmissionAdapter {
     }
 
     if (sendInvoiceItems) {
+      const separateDiscounts = config.discountPresentation === 'SEPARATE_DISCOUNT_ITEMS';
       for (const line of summary.lines) {
-        const cents = BigInt(line.totalCents);
+        if (line.kind === 'DISCOUNT') continue;
+        const cents = separateDiscounts ? BigInt(line.grossCents ?? line.totalCents) : BigInt(line.totalCents);
         if (cents <= 0n) continue;
+        const discNames =
+          !separateDiscounts && line.appliedDiscounts?.length
+            ? ` [Discounts: ${line.appliedDiscounts.map((d) => d.name).join(', ')}]`
+            : '';
         plannedRequests.push({
           url: STRIPE_INVOICE_ITEMS_URL,
           idempotencyKey: `${idempotencyBase}:item:${line.sku}`,
@@ -64,9 +70,25 @@ export class StripeSubmissionAdapter {
             customer: config.stripeCustomerId,
             amount: cents.toString(),
             currency: summary.currency.toLowerCase(),
-            description: `${line.name} (${summary.from.slice(0, 10)} to ${summary.to.slice(0, 10)})`,
+            description: `${line.name} (${summary.from.slice(0, 10)} to ${summary.to.slice(0, 10)})${discNames}`,
           },
         });
+      }
+      if (separateDiscounts && summary.discountBreakdown?.length) {
+        for (const d of summary.discountBreakdown) {
+          const discCents = BigInt(d.totalDiscountCents);
+          if (discCents <= 0n) continue;
+          plannedRequests.push({
+            url: STRIPE_INVOICE_ITEMS_URL,
+            idempotencyKey: `${idempotencyBase}:discount:${d.orgDiscountId}`,
+            form: {
+              customer: config.stripeCustomerId,
+              amount: (-discCents).toString(),
+              currency: summary.currency.toLowerCase(),
+              description: `Discount: ${d.name} (${summary.from.slice(0, 10)} to ${summary.to.slice(0, 10)})`,
+            },
+          });
+        }
       }
     }
 

@@ -12,6 +12,8 @@ import {
 import type { Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { CreditPricingService } from '../../credit/services/credit-pricing.service.js';
+import { DiscountRatingService, isDiscountActiveInPeriod } from '../../discounts/services/discount-rating.service.js';
+import { DiscountsService, orgDiscountToRule } from '../../discounts/services/discounts.service.js';
 import type { EvaluateMeterThresholdsJob } from '../../jobs/job-payloads.js';
 import { JOB_NAMES, QUEUE_NAME } from '../../jobs/queue.constants.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
@@ -39,6 +41,8 @@ export class MeterEventsService {
     private readonly creditPricing: CreditPricingService,
     @Optional() private readonly capService?: MeterCapService,
     @Optional() @InjectQueue(QUEUE_NAME) private readonly jobs?: Queue,
+    @Optional() private readonly discountsService?: DiscountsService,
+    @Optional() private readonly discountRating?: DiscountRatingService,
   ) {}
 
   async record(
@@ -99,6 +103,20 @@ export class MeterEventsService {
         const rated = rateQuantityMicro(quantityMicro, card, peg);
         ratedCostMicroCents = rated.totalMicroCents;
         ratedCreditsMicro = rated.creditsMicro;
+        if (ratedCreditsMicro > 0n && this.discountsService && this.discountRating) {
+          const billingOrgId = org.billingOrgId ?? orgId;
+          const active = await this.discountsService.getActiveDiscountsForBillingOrg(billingOrgId);
+          const rules = active
+            .map(orgDiscountToRule)
+            .filter((r) => isDiscountActiveInPeriod(r, occurredAt, new Date(occurredAt.getTime() + 1)));
+          if (rules.length > 0) {
+            ratedCreditsMicro = this.discountRating.applyCreditDiscountMicro(ratedCreditsMicro, rules, {
+              scope: 'METER',
+              meterSlug: meter.slug,
+              featureKey: meter.featureKey ?? null,
+            });
+          }
+        }
       }
     }
 

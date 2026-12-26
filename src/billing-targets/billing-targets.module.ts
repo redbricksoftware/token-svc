@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module.js';
+import { DiscountsModule } from '../discounts/discounts.module.js';
 import { MetersModule } from '../meters/meters.module.js';
 import { Organization } from '../organizations/entities/organization.entity.js';
 import { RedisModule } from '../shared/redis.module.js';
@@ -15,7 +16,7 @@ import { BillingTargetsService } from './services/billing-targets.service.js';
 import { TemplateMapperService } from './services/template-mapper.service.js';
 
 @Module({
-  imports: [AuthModule, MetersModule, RedisModule, TypeOrmModule.forFeature([BillingTarget, BillingSubmission, Organization])],
+  imports: [AuthModule, MetersModule, DiscountsModule, RedisModule, TypeOrmModule.forFeature([BillingTarget, BillingSubmission, Organization])],
   controllers: [AdminBillingTargetsController],
   providers: [
     TemplateMapperService,

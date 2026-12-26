@@ -1,6 +1,9 @@
-import { Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
+import { Injectable, Logger, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { BillingModeENUM, DiscountScopeTypeENUM } from '@redbricksoftware/token-svc-sdk/types';
+import { DiscountsService, orgDiscountToRule } from '../../discounts/services/discounts.service.js';
+import { isDiscountActiveInPeriod } from '../../discounts/services/discount-rating.service.js';
+import { roundDiv } from '../../credit/shared/credit.helpers.js';
 import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditOverageStatusENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditGrantDraw } from '../../credit/entities/credit-grant-draw.entity.js';
@@ -48,6 +51,7 @@ export class PeriodCloseService {
     private readonly policy: CreditPolicyService,
     private readonly grantSvc: CreditGrantService,
     private readonly pricing: CreditPricingService,
+    @Optional() private readonly discountsService?: DiscountsService,
   ) {}
 
   async closeThrough(orgId: string, now: Date = new Date()): Promise<PeriodCloseResult[]> {
@@ -155,12 +159,25 @@ export class PeriodCloseService {
     await em.getRepository(CreditGrantDraw).insert([...settled.draws].map(([grantId, credits]) => ({ orgId, closeId: close.id, grantId, credits })));
 
     if (overage > 0n) {
+      let effectiveOverageRate = runUp.rateMicroCents ?? peg;
+      if (effectiveOverageRate !== null && effectiveOverageRate > 0n && this.discountsService) {
+        const active = await this.discountsService.getActiveDiscountsForBillingOrg(orgId);
+        const overageRules = active
+          .map(orgDiscountToRule)
+          .filter((r) => r.scopeType === DiscountScopeTypeENUM.CREDIT_OVERAGE && r.percentBps !== null && isDiscountActiveInPeriod(r, w.start, w.end))
+          .sort((a, b) => a.applyOrder - b.applyOrder);
+        for (const rule of overageRules) {
+          if (rule.percentBps === null) continue;
+          const cut = roundDiv(effectiveOverageRate * BigInt(rule.percentBps), 10_000n);
+          effectiveOverageRate = effectiveOverageRate > cut ? effectiveOverageRate - cut : 0n;
+        }
+      }
       const inserted: Array<{ id: string }> = await em.query(
         `INSERT INTO credit_overage (org_id, period_key, period_start, period_end, overage_credits, billing_mode, status, close_id, rate_micro_cents, computed_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
          ON CONFLICT (org_id, period_key) WHERE close_id IS NOT NULL DO NOTHING
          RETURNING id`,
-        [orgId, w.periodKey, w.start, w.end, overage.toString(), BillingModeENUM.POSTPAID, CreditOverageStatusENUM.PENDING, close.id, (runUp.rateMicroCents ?? peg)?.toString() ?? null],
+        [orgId, w.periodKey, w.start, w.end, overage.toString(), BillingModeENUM.POSTPAID, CreditOverageStatusENUM.PENDING, close.id, effectiveOverageRate?.toString() ?? null],
       );
       if (inserted.length > 0) {
         await em.query(

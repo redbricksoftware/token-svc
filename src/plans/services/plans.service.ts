@@ -10,6 +10,7 @@ import type {
 } from '@redbricksoftware/token-svc-sdk/types';
 import { DataSource, In, IsNull, Repository } from 'typeorm';
 import { CreditGateService } from '../../credit-policy/services/credit-gate.service.js';
+import { DiscountsService } from '../../discounts/services/discounts.service.js';
 import {
   BILLING_TERMS_FIELDS,
   CreditPolicyService,
@@ -71,6 +72,7 @@ export class PlansService {
     private readonly periodClose: PeriodCloseService,
     private readonly ds: DataSource,
     @Optional() @InjectRepository(FeatureDefinition) private readonly featuresRepo?: Repository<FeatureDefinition>,
+    @Optional() private readonly discounts?: DiscountsService,
   ) {}
 
   private async validateAgainstFeatureCatalog(
@@ -201,7 +203,26 @@ export class PlansService {
         entitlementOverrides: entitlementOverrides as Record<string, EntitlementValue>,
         isActive: true,
       });
-      return repo.save(created);
+      const persisted = await repo.save(created);
+      if (this.discounts) {
+        if (!dto.preserveExistingDiscounts) {
+          await this.discounts.expirePlanLinkedDiscounts(orgId, effectiveFrom, em);
+        }
+        if (dto.discounts?.length) {
+          for (const discInput of dto.discounts) {
+            await this.discounts.assignOrgDiscount(
+              orgId,
+              {
+                ...discInput,
+                planAssignmentId: persisted.id,
+                effectiveFrom: discInput.effectiveFrom ?? effectiveFrom.toISOString(),
+              },
+              { planSlug: plan.slug, manager: em },
+            );
+          }
+        }
+      }
+      return persisted;
     });
 
     if (applyDefaults) {
@@ -262,6 +283,7 @@ export class PlansService {
         existing.name = feeDef.name;
         existing.amountCents = BigInt(feeDef.amountCents);
         if (feeDef.currency) existing.currency = feeDef.currency;
+        if (feeDef.featureKey !== undefined) existing.featureKey = feeDef.featureKey;
         await this.feesRepo.save(existing);
       } else {
         await this.feesRepo.save(
@@ -273,6 +295,7 @@ export class PlansService {
             name: feeDef.name,
             amountCents: BigInt(feeDef.amountCents),
             currency: feeDef.currency ?? 'USD',
+            featureKey: feeDef.featureKey ?? null,
             effectiveFrom,
             effectiveTo: null,
             isActive: true,
@@ -326,7 +349,11 @@ export class PlansService {
   async unassignPlanFromOrg(orgId: string): Promise<void> {
     const org = await this.orgRepo.findOneBy({ id: orgId });
     if (!org) throw new NotFoundException(`organization ${orgId} not found`);
-    await this.assignmentsRepo.update({ orgId, isActive: true }, { isActive: false, effectiveTo: new Date() });
+    const now = new Date();
+    await this.assignmentsRepo.update({ orgId, isActive: true }, { isActive: false, effectiveTo: now });
+    if (this.discounts) {
+      await this.discounts.expirePlanLinkedDiscounts(orgId, now);
+    }
   }
 
   async resolveOrgEntitlements(orgId: string): Promise<OrgEntitlementsSnapshotDTO> {

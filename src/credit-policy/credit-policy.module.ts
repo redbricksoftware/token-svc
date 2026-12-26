@@ -9,6 +9,7 @@ import { CreditLimitChange } from '../credit/entities/credit-limit-change.entity
 import { CreditMeteringChange } from '../credit/entities/credit-metering-change.entity.js';
 import { CreditPeriodClose } from '../credit/entities/credit-period-close.entity.js';
 import { CreditModule } from '../credit/credit.module.js';
+import { DiscountsModule } from '../discounts/discounts.module.js';
 import { CreditPolicyService } from './services/credit-policy.service.js';
 import { CreditGateService } from './services/credit-gate.service.js';
 import { CreditReservationService } from './services/credit-reservation.service.js';
@@ -24,6 +25,7 @@ import { OrgCreditReservationController } from './controllers/org-credit-reserva
   imports: [
     AuthModule,
     CreditModule,
+    DiscountsModule,
     TypeOrmModule.forFeature([
       OrgCreditPolicy,
       UsageEvent,

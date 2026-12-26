@@ -18,6 +18,7 @@ function makeMeter(overrides: Partial<Meter> = {}): Meter {
     unit: 'seat',
     aggregation: MeterAggregationENUM.UNIQUE_COUNT,
     description: null,
+    featureKey: null,
     isActive: true,
     createdAt: new Date('2026-06-01T00:00:00Z'),
     updatedAt: new Date('2026-06-01T00:00:00Z'),

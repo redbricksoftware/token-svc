@@ -118,4 +118,75 @@ describe('StripeSubmissionAdapter', () => {
     const scaledPlanned = JSON.parse(scaled.outputPreview) as Array<{ form: Record<string, string> }>;
     expect(scaledPlanned[0]?.form['payload[value]']).toBe('1');
   });
+
+  it('supports NET_LINES annotations and SEPARATE_DISCOUNT_ITEMS negative invoice items', async () => {
+    const discSummary: OrgPeriodRatingSummaryDTO = {
+      ...summary,
+      subtotalGrossCents: '10000',
+      totalDiscountCents: '2000',
+      totalCents: '8000',
+      totalUsd: '$80.00',
+      discountBreakdown: [
+        {
+          orgDiscountId: 'od-1',
+          code: 'PARTNER_20',
+          name: 'Partner 20%',
+          discountType: 'PERCENTAGE' as never,
+          scopeType: 'METER' as never,
+          totalDiscountCents: '2000',
+          totalDiscountUsd: '20.00',
+        },
+      ],
+      lines: [
+        {
+          kind: 'METER',
+          sku: 'meter:api-calls',
+          name: 'API Calls',
+          unit: 'call',
+          quantityMicro: '1000000',
+          quantityDecimal: '1',
+          unitPriceMicroCents: '10000000000',
+          grossCents: '10000',
+          discountCents: '2000',
+          totalCents: '8000',
+          totalUsd: '80.00',
+          creditsMicro: '0',
+          appliedDiscounts: [
+            {
+              orgDiscountId: 'od-1',
+              code: 'PARTNER_20',
+              name: 'Partner 20%',
+              discountType: 'PERCENTAGE' as never,
+              scopeType: 'METER' as never,
+              amountCents: '2000',
+              amountUsd: '20.00',
+            },
+          ],
+        },
+      ],
+    };
+
+    const net = await adapter.execute(
+      discSummary,
+      { type: 'STRIPE', mode: 'INVOICE_ITEMS', stripeCustomerId: 'cus_1', discountPresentation: 'NET_LINES' },
+      'sub-net',
+      true,
+    );
+    const netPlanned = JSON.parse(net.outputPreview) as Array<{ form: Record<string, string> }>;
+    expect(netPlanned).toHaveLength(1);
+    expect(netPlanned[0]?.form.amount).toBe('8000');
+    expect(netPlanned[0]?.form.description).toContain('Partner 20%');
+
+    const sep = await adapter.execute(
+      discSummary,
+      { type: 'STRIPE', mode: 'INVOICE_ITEMS', stripeCustomerId: 'cus_1', discountPresentation: 'SEPARATE_DISCOUNT_ITEMS' },
+      'sub-sep',
+      true,
+    );
+    const sepPlanned = JSON.parse(sep.outputPreview) as Array<{ form: Record<string, string> }>;
+    expect(sepPlanned).toHaveLength(2);
+    expect(sepPlanned[0]?.form.amount).toBe('10000');
+    expect(sepPlanned[1]?.form.amount).toBe('-2000');
+    expect(sepPlanned[1]?.form.description).toContain('Discount: Partner 20%');
+  });
 });

@@ -22,6 +22,7 @@ import { AlertsModule } from './alerts/alerts.module.js';
 import { BillingExportModule } from './billing-export/billing-export.module.js';
 import { BillingTargetsModule } from './billing-targets/billing-targets.module.js';
 import { MetersModule } from './meters/meters.module.js';
+import { DiscountsModule } from './discounts/discounts.module.js';
 import { PlansModule } from './plans/plans.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { ReconModule } from './recon/recon.module.js';
@@ -83,12 +84,14 @@ import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
     AlertsModule,
     BillingExportModule,
     MetersModule,
+    DiscountsModule,
     PlansModule,
     BillingTargetsModule,
     TokenAiModule.register(
       { includeMeterTools: true, includeBillingTargetTools: true },
       [
         PlansModule,
+        DiscountsModule,
         MetersModule,
         BillingTargetsModule,
         BillingExportModule,

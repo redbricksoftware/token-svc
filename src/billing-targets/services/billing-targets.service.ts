@@ -15,6 +15,7 @@ import {
 } from '@redbricksoftware/token-svc-sdk/types';
 import { Optional } from '@nestjs/common';
 import { TenantCryptoService } from '../../crypto/tenant-crypto.service.js';
+import { DiscountsService } from '../../discounts/services/discounts.service.js';
 import { MeterAggregationService } from '../../meters/services/meter-aggregation.service.js';
 import { CsvTemplateAdapter } from '../adapters/csv-template.adapter.js';
 import { HttpMappedAdapter } from '../adapters/http-mapped.adapter.js';
@@ -114,6 +115,7 @@ export class BillingTargetsService {
     private readonly httpAdapter: HttpMappedAdapter,
     private readonly stripeAdapter: StripeSubmissionAdapter,
     @Optional() private readonly tenantCrypto?: TenantCryptoService,
+    @Optional() private readonly discountsService?: DiscountsService,
   ) {}
 
   async encryptTargetConfig(orgId: string | null, config: BillingTargetConfigDTO): Promise<{ storedConfig: BillingTargetConfigDTO; configEnc: Buffer | null }> {
@@ -280,8 +282,10 @@ export class BillingTargetsService {
     const idempotencyKey =
       callerKey ?? `sub:${target.id}:${dto.orgId}:${from.toISOString()}:${to.toISOString()}`;
 
+    let submittedSummary: Awaited<ReturnType<BillingTargetsService['runAdapter']>>['summary'] | null = null;
     try {
       const { summary, result } = await this.runAdapter(target, dto.orgId, from, to, idempotencyKey, false);
+      submittedSummary = summary;
       submission.status = BillingSubmissionStatusENUM.SUBMITTED;
       submission.externalRef = result.externalRef;
       submission.totalCents = BigInt(summary.totalCents);
@@ -295,7 +299,11 @@ export class BillingTargetsService {
       submission.lastError = msg.slice(0, MAX_ERROR_LEN);
     }
 
-    return this.submissionsRepo.save(submission);
+    const saved = await this.submissionsRepo.save(submission);
+    if (submittedSummary && this.discountsService && submittedSummary.discountBreakdown?.length) {
+      await this.discountsService.recordApplications(dto.orgId, submittedSummary, from, to, saved.id);
+    }
+    return saved;
   }
 
   async listSubmissions(params: ListBillingSubmissionsParams = {}): Promise<{ items: BillingSubmission[]; nextCursor: string | null }> {

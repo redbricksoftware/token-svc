@@ -21,6 +21,9 @@ import { OrgMeterCap } from './meters/entities/org-meter-cap.entity.js';
 import { Plan } from './plans/entities/plan.entity.js';
 import { OrgPlanAssignment } from './plans/entities/org-plan-assignment.entity.js';
 import { FeatureDefinition } from './plans/entities/feature-definition.entity.js';
+import { DiscountTemplate } from './discounts/entities/discount-template.entity.js';
+import { OrgDiscount } from './discounts/entities/org-discount.entity.js';
+import { OrgDiscountApplication } from './discounts/entities/org-discount-application.entity.js';
 import { BillingTarget } from './billing-targets/entities/billing-target.entity.js';
 import { BillingSubmission } from './billing-targets/entities/billing-submission.entity.js';
 import { CreditGrantDraw } from './credit/entities/credit-grant-draw.entity.js';
@@ -63,6 +66,9 @@ export const ENTITIES = [
   Plan,
   OrgPlanAssignment,
   FeatureDefinition,
+  DiscountTemplate,
+  OrgDiscount,
+  OrgDiscountApplication,
   BillingTarget,
   BillingSubmission,
   CreditGrant,

@@ -34,6 +34,9 @@ export class OrgFeeSchedule {
   @Column({ name: 'currency', type: 'varchar', length: 8, default: 'USD' })
   currency!: string;
 
+  @Column({ name: 'feature_key', type: 'varchar', length: 64, nullable: true })
+  featureKey!: string | null;
+
   @Column({ name: 'effective_from', type: 'timestamptz' })
   effectiveFrom!: Date;
 

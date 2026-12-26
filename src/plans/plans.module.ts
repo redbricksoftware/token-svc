@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module.js';
 import { CreditPolicyModule } from '../credit-policy/credit-policy.module.js';
+import { DiscountsModule } from '../discounts/discounts.module.js';
 import { OrgFeeSchedule } from '../meters/entities/org-fee-schedule.entity.js';
 import { OrgMeterCap } from '../meters/entities/org-meter-cap.entity.js';
 import { MetersModule } from '../meters/meters.module.js';
@@ -21,6 +22,7 @@ import { PlansService } from './services/plans.service.js';
     AuthModule,
     MetersModule,
     CreditPolicyModule,
+    DiscountsModule,
     TypeOrmModule.forFeature([Plan, OrgPlanAssignment, FeatureDefinition, Organization, OrgFeeSchedule, OrgMeterCap]),
   ],
   controllers: [AdminPlansController, AdminOrgPlanController, AdminFeaturesController, OrgEntitlementsController],

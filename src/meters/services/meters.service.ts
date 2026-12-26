@@ -50,6 +50,7 @@ export class MetersService {
         unit: dto.unit,
         aggregation: dto.aggregation,
         description: dto.description ?? null,
+        featureKey: dto.featureKey ?? null,
         isActive: true,
       }),
     );
@@ -60,6 +61,7 @@ export class MetersService {
     if (dto.displayName !== undefined) m.displayName = dto.displayName;
     if (dto.unit !== undefined) m.unit = dto.unit;
     if (dto.description !== undefined) m.description = dto.description;
+    if (dto.featureKey !== undefined) m.featureKey = dto.featureKey;
     if (dto.isActive !== undefined) m.isActive = dto.isActive;
     return this.metersRepo.save(m);
   }

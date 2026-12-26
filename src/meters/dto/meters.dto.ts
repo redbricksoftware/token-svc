@@ -58,12 +58,14 @@ export class CreateMeterDto implements CreateMeterDTO {
   @ApiProperty() @IsNotEmpty() @IsString() @MaxLength(64) unit!: string;
   @ApiProperty({ enum: MeterAggregationENUM }) @IsEnum(MeterAggregationENUM) aggregation!: MeterAggregationENUM;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(2000) description?: string;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) featureKey?: string | null;
 }
 
 export class UpdateMeterDto implements UpdateMeterDTO {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) displayName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(64) unit?: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(2000) description?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) featureKey?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
@@ -141,6 +143,7 @@ export class CreateOrgFeeScheduleDto implements CreateOrgFeeScheduleDTO {
   @ApiProperty() @IsNotEmpty() @IsString() @MaxLength(200) name!: string;
   @ApiProperty() @IsNumberString({ no_symbols: true }) amountCents!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(8) currency?: string;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) featureKey?: string | null;
   @ApiProperty() @IsDateString() effectiveFrom!: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsDateString() effectiveTo?: string | null;
 }
@@ -148,6 +151,7 @@ export class CreateOrgFeeScheduleDto implements CreateOrgFeeScheduleDTO {
 export class UpdateOrgFeeScheduleDto implements UpdateOrgFeeScheduleDTO {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) name?: string;
   @ApiPropertyOptional() @IsOptional() @IsNumberString({ no_symbols: true }) amountCents?: string;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) featureKey?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsDateString() effectiveTo?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
 }
@@ -188,6 +192,7 @@ export function toMeterDTO(m: Meter): MeterDTO {
     unit: m.unit,
     aggregation: m.aggregation,
     description: m.description,
+    featureKey: m.featureKey ?? null,
     isActive: m.isActive,
     createdAt: m.createdAt.toISOString(),
     updatedAt: m.updatedAt.toISOString(),
@@ -249,6 +254,7 @@ export function toOrgFeeScheduleDTO(f: OrgFeeSchedule): OrgFeeScheduleDTO {
     name: f.name,
     amountCents: f.amountCents.toString(),
     currency: f.currency,
+    featureKey: f.featureKey ?? null,
     effectiveFrom: f.effectiveFrom.toISOString(),
     effectiveTo: f.effectiveTo ? f.effectiveTo.toISOString() : null,
     isActive: f.isActive,

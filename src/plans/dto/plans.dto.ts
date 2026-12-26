@@ -37,6 +37,7 @@ import {
 } from 'class-validator';
 import type { OrgPlanAssignment } from '../entities/org-plan-assignment.entity.js';
 import type { Plan } from '../entities/plan.entity.js';
+import { AssignOrgDiscountInputDto } from '../../discounts/dto/discounts.dto.js';
 
 export class PlanCreditPolicyDefaultsDto implements PlanCreditPolicyDefaultsDTO {
   @ApiPropertyOptional({ enum: BillingModeENUM }) @IsOptional() @IsEnum(BillingModeENUM) billingMode?: BillingModeENUM;
@@ -60,6 +61,7 @@ export class PlanFeeDefaultDto implements PlanFeeDefaultDTO {
   @ApiProperty() @IsNotEmpty() @IsString() @MaxLength(200) name!: string;
   @ApiProperty() @IsNumberString({ no_symbols: true }) amountCents!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(8) currency?: string;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) featureKey?: string | null;
 }
 
 export class PlanMeterCapDefaultDto implements PlanMeterCapDefaultDTO {
@@ -148,6 +150,14 @@ export class AssignOrgPlanDto implements AssignOrgPlanDTO {
   @ApiPropertyOptional() @IsOptional() @IsDateString() effectiveFrom?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() applyDefaults?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsObject() entitlementOverrides?: Record<string, EntitlementValue>;
+  @ApiPropertyOptional({ type: [AssignOrgDiscountInputDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => AssignOrgDiscountInputDto)
+  discounts?: AssignOrgDiscountInputDto[];
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() preserveExistingDiscounts?: boolean;
 }
 
 export function toPlanDTO(p: Plan): PlanDTO {

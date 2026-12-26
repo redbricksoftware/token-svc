@@ -160,6 +160,8 @@ export class MeterAnalyticsService {
     let llmTotalCents = 0n;
     let meterTotalCents = 0n;
     let feeTotalCents = 0n;
+    let grossTotalCents = 0n;
+    let discountTotalCents = 0n;
     let totalCents = 0n;
     let totalCreditsMicro = 0n;
     const rows: CrossOrgRatingRowDTO[] = [];
@@ -170,17 +172,22 @@ export class MeterAnalyticsService {
       let orgMeter = 0n;
       let orgFee = 0n;
       for (const line of summary.lines) {
+        if (line.kind === 'DISCOUNT') continue;
         const lineCents = BigInt(line.totalCents);
         if (line.kind === 'LLM') orgLlm += lineCents;
         else if (line.kind === 'METER') orgMeter += lineCents;
         else orgFee += lineCents;
       }
       const orgTotal = BigInt(summary.totalCents);
+      const orgGross = BigInt(summary.subtotalGrossCents ?? summary.totalCents);
+      const orgDiscount = BigInt(summary.totalDiscountCents ?? '0');
       const orgCredits = BigInt(summary.totalCreditsMicro);
 
       llmTotalCents += orgLlm;
       meterTotalCents += orgMeter;
       feeTotalCents += orgFee;
+      grossTotalCents += orgGross;
+      discountTotalCents += orgDiscount;
       totalCents += orgTotal;
       totalCreditsMicro += orgCredits;
 
@@ -192,6 +199,8 @@ export class MeterAnalyticsService {
         llmTotalCents: orgLlm.toString(),
         meterTotalCents: orgMeter.toString(),
         feeTotalCents: orgFee.toString(),
+        grossTotalCents: orgGross.toString(),
+        discountTotalCents: orgDiscount.toString(),
         totalCents: orgTotal.toString(),
         totalUsd: centsToUsdString(orgTotal),
         totalCreditsMicro: orgCredits.toString(),
@@ -213,6 +222,8 @@ export class MeterAnalyticsService {
       llmTotalCents: llmTotalCents.toString(),
       meterTotalCents: meterTotalCents.toString(),
       feeTotalCents: feeTotalCents.toString(),
+      grossTotalCents: grossTotalCents.toString(),
+      discountTotalCents: discountTotalCents.toString(),
       totalCents: totalCents.toString(),
       totalUsd: centsToUsdString(totalCents),
       totalCreditsMicro: totalCreditsMicro.toString(),

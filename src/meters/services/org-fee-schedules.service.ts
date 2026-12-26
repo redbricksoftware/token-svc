@@ -25,6 +25,7 @@ export class OrgFeeSchedulesService {
       name: dto.name,
       amountCents: BigInt(dto.amountCents),
       currency: dto.currency ?? 'USD',
+      featureKey: dto.featureKey ?? null,
       effectiveFrom: new Date(dto.effectiveFrom),
       effectiveTo: dto.effectiveTo ? new Date(dto.effectiveTo) : null,
       isActive: true,
@@ -37,6 +38,7 @@ export class OrgFeeSchedulesService {
     if (!row) throw new NotFoundException(`fee schedule ${feeId} not found`);
     if (dto.name !== undefined) row.name = dto.name;
     if (dto.amountCents !== undefined) row.amountCents = BigInt(dto.amountCents);
+    if (dto.featureKey !== undefined) row.featureKey = dto.featureKey;
     if (dto.effectiveTo !== undefined) row.effectiveTo = dto.effectiveTo ? new Date(dto.effectiveTo) : null;
     if (dto.isActive !== undefined) row.isActive = dto.isActive;
     return this.repo.save(row);

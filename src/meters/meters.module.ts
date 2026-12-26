@@ -3,9 +3,11 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module.js';
 import { CreditModule } from '../credit/credit.module.js';
+import { DiscountsModule } from '../discounts/discounts.module.js';
 import { QUEUE_NAME } from '../jobs/queue.constants.js';
 import { Organization } from '../organizations/entities/organization.entity.js';
 import { AdminCrossOrgRatingController } from './controllers/admin-cross-org-rating.controller.js';
+import { AdminDiscountsPreviewController } from './controllers/admin-discounts-preview.controller.js';
 import { AdminMeterEventsController } from './controllers/admin-meter-events.controller.js';
 import { AdminMetersController } from './controllers/admin-meters.controller.js';
 import { AdminOrgMetersController } from './controllers/admin-org-meters.controller.js';
@@ -28,11 +30,13 @@ import { OrgFeeSchedulesService } from './services/org-fee-schedules.service.js'
     BullModule.registerQueue({ name: QUEUE_NAME }),
     AuthModule,
     CreditModule,
+    DiscountsModule,
     TypeOrmModule.forFeature([Meter, MeterEvent, MeterRateCard, OrgFeeSchedule, OrgMeterCap, Organization]),
   ],
   controllers: [
     AdminMetersController,
     AdminCrossOrgRatingController,
+    AdminDiscountsPreviewController,
     MeterEventsController,
     AdminMeterEventsController,
     AdminOrgMetersController,

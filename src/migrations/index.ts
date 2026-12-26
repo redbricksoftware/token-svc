@@ -12,6 +12,7 @@ import { SubmissionIdempotencyAndVoidAudit1700000000010 } from './1700000000010-
 import { OrgHierarchyAndErpBilling1700000000011 } from './1700000000011-org-hierarchy-and-erp-billing.js';
 import { ScopedKeysAndTenantCrypto1700000000012 } from './1700000000012-scoped-keys-and-tenant-crypto.js';
 import { RowLevelSecurity1700000000013 } from './1700000000013-row-level-security.js';
+import { DiscountsAndFeatureTags1700000000014 } from './1700000000014-discounts-and-feature-tags.js';
 
 export const MIGRATIONS = [
   InitialSchema1700000000000,
@@ -28,4 +29,5 @@ export const MIGRATIONS = [
   OrgHierarchyAndErpBilling1700000000011,
   ScopedKeysAndTenantCrypto1700000000012,
   RowLevelSecurity1700000000013,
+  DiscountsAndFeatureTags1700000000014,
 ];

@@ -100,6 +100,10 @@ function resolveLineContext(summary: OrgPeriodRatingSummaryDTO, line: RatedLineI
     to: summary.to,
     summaryTotalCents: summary.totalCents,
     summaryTotalUsd: summary.totalUsd,
+    subtotalGrossCents: summary.subtotalGrossCents ?? summary.totalCents,
+    subtotalGrossUsd: summary.subtotalGrossUsd ?? summary.totalUsd,
+    totalDiscountCents: summary.totalDiscountCents ?? '0',
+    totalDiscountUsd: summary.totalDiscountUsd ?? '0.00',
     line,
     ...line,
   };

@@ -21,6 +21,9 @@ export class Meter {
   @Column({ name: 'description', type: 'text', nullable: true })
   description!: string | null;
 
+  @Column({ name: 'feature_key', type: 'varchar', length: 64, nullable: true })
+  featureKey!: string | null;
+
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive!: boolean;
 
