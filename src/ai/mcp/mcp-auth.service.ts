@@ -8,6 +8,7 @@ import {
   MCP_AUTH_VALIDATOR,
   readHeaderValue,
   ROLE_TO_SCOPES,
+  TOKEN_MCP_SCOPES,
   type McpApiKeyRole,
   type McpAuthValidator,
   type McpPrincipal,
@@ -16,13 +17,36 @@ import {
 
 export type McpAuthMode = 'auto' | 'custom' | 'oauth' | 'standalone';
 
+const ALLOWED_TOKEN_SCOPES = new Set<string>(TOKEN_MCP_SCOPES);
+
 function isValidMcpRole(value: unknown): value is McpApiKeyRole {
   return value === 'org_viewer' || value === 'viewer' || value === 'operator' || value === 'billing_admin';
 }
 
 function isJwtShape(token: string): boolean {
   const parts = token.split('.');
-  return parts.length === 3 && parts.every((p) => p.length > 0);
+  return parts.length === 3 && parts.every((p) => p.length > 0 && /^[A-Za-z0-9_-]+$/.test(p));
+}
+
+function clampAdminReadOnly(principal: McpPrincipal): McpPrincipal {
+  if (process.env.MCP_ADMIN_READONLY !== 'true') {
+    return principal;
+  }
+  const hasAnyAdminScope =
+    principal.scopes.has('token:admin:read') ||
+    principal.scopes.has('token:admin:write') ||
+    principal.scopes.has('token:billing:admin');
+  if (!hasAnyAdminScope) {
+    return principal;
+  }
+  const nextScopes = new Set<string>();
+  if (principal.scopes.has('token:org:read')) nextScopes.add('token:org:read');
+  if (principal.scopes.has('token:admin:read')) nextScopes.add('token:admin:read');
+  return {
+    ...principal,
+    role: 'viewer',
+    scopes: nextScopes,
+  };
 }
 
 function extractBearerToken(headers: Record<string, string | string[] | undefined> | undefined): string | null {
@@ -64,12 +88,13 @@ export class McpAuthService implements McpTokenVerifier {
     });
   }
 
-  getAuthMode(): McpAuthMode {
+  getAuthMode(): McpAuthMode | 'invalid' {
     const raw = (process.env.MCP_AUTH_MODE ?? 'auto').trim().toLowerCase();
+    if (raw === '') return 'auto';
     if (raw === 'custom' || raw === 'oauth' || raw === 'standalone' || raw === 'auto') {
       return raw;
     }
-    return 'auto';
+    return 'invalid';
   }
 
   isOAuthGateEnabled(): boolean {
@@ -100,15 +125,18 @@ export class McpAuthService implements McpTokenVerifier {
 
   async verifyAccessToken(token: string): Promise<AuthInfo | null> {
     const mode = this.getAuthMode();
+    if (mode === 'invalid') return null;
+
     const expectedResource = process.env.MCP_OAUTH_RESOURCE?.trim();
-    const resourceUrl = expectedResource ? new URL(expectedResource) : undefined;
+    const resourceUrl = expectedResource && URL.canParse(expectedResource) ? new URL(expectedResource) : undefined;
 
     if (mode === 'custom') {
       if (!this.customValidator) return null;
-      const principal = await this.customValidator.validate({
+      const rawPrincipal = await this.customValidator.validate({
         headers: { authorization: `Bearer ${token}` },
       });
-      if (!principal) return null;
+      if (!rawPrincipal) return null;
+      const principal = clampAdminReadOnly(rawPrincipal);
       return {
         token,
         clientId: principal.actorId,
@@ -127,26 +155,26 @@ export class McpAuthService implements McpTokenVerifier {
       return this.verifyApiKeyToAuthInfo(token, resourceUrl);
     }
 
-    // auto: custom -> oauth JWT -> standalone API key
+    // auto (fail-closed per layer, matching authenticateRequest):
+    // custom validator -> oauth JWT -> standalone API key
     if (this.customValidator) {
-      const principal = await this.customValidator.validate({
+      const rawPrincipal = await this.customValidator.validate({
         headers: { authorization: `Bearer ${token}` },
       });
-      if (principal) {
-        return {
-          token,
-          clientId: principal.actorId,
-          scopes: [...principal.scopes],
-          expiresAt: Math.floor(Date.now() / 1000) + 3600,
-          resource: resourceUrl,
-          extra: { principal },
-        };
-      }
+      if (!rawPrincipal) return null;
+      const principal = clampAdminReadOnly(rawPrincipal);
+      return {
+        token,
+        clientId: principal.actorId,
+        scopes: [...principal.scopes],
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        resource: resourceUrl,
+        extra: { principal },
+      };
     }
 
     if (this.getJwtVerifier() && isJwtShape(token)) {
-      const jwtAuth = await this.verifyJwtToAuthInfo(token, resourceUrl);
-      if (jwtAuth) return jwtAuth;
+      return this.verifyJwtToAuthInfo(token, resourceUrl);
     }
 
     return this.verifyApiKeyToAuthInfo(token, resourceUrl);
@@ -158,11 +186,14 @@ export class McpAuthService implements McpTokenVerifier {
     }
 
     const mode = this.getAuthMode();
+    if (mode === 'invalid') return null;
 
     if (mode === 'custom') {
       if (!this.customValidator) return null;
-      const principal = await this.customValidator.validate(req);
-      if (principal) attachPrincipalToRequest(req, principal);
+      const raw = await this.customValidator.validate(req);
+      if (!raw) return null;
+      const principal = clampAdminReadOnly(raw);
+      attachPrincipalToRequest(req, principal);
       return principal;
     }
 
@@ -173,43 +204,42 @@ export class McpAuthService implements McpTokenVerifier {
       if (!verifier) return null;
       const verified = await verifier.verify(bearer);
       if (!verified) return null;
-      attachPrincipalToRequest(req, verified.principal);
-      return verified.principal;
+      const principal = clampAdminReadOnly(verified.principal);
+      attachPrincipalToRequest(req, principal);
+      return principal;
     }
 
     if (mode === 'standalone') {
-      const principal = await this.authenticateStandaloneRequest(req);
-      if (principal) attachPrincipalToRequest(req, principal);
+      const raw = await this.authenticateStandaloneRequest(req);
+      if (!raw) return null;
+      const principal = clampAdminReadOnly(raw);
+      attachPrincipalToRequest(req, principal);
       return principal;
     }
 
     // auto: (1) injected custom validator -> (2) OAuth JWT if issuer configured & bearer is JWT -> (3) standalone API key
     if (this.customValidator) {
-      const principal = await this.customValidator.validate(req);
-      if (principal) {
-        attachPrincipalToRequest(req, principal);
-        return principal;
-      }
-      return null;
+      const raw = await this.customValidator.validate(req);
+      if (!raw) return null;
+      const principal = clampAdminReadOnly(raw);
+      attachPrincipalToRequest(req, principal);
+      return principal;
     }
 
     const bearer = extractBearerToken(req.headers);
     if (bearer && this.getJwtVerifier() && isJwtShape(bearer)) {
       const verified = await this.getJwtVerifier()!.verify(bearer);
-      if (verified) {
-        attachPrincipalToRequest(req, verified.principal);
-        return verified.principal;
-      }
-      return null;
+      if (!verified) return null;
+      const principal = clampAdminReadOnly(verified.principal);
+      attachPrincipalToRequest(req, principal);
+      return principal;
     }
 
-    const apiKeyPrincipal = await this.authenticateStandaloneRequest(req);
-    if (apiKeyPrincipal) {
-      attachPrincipalToRequest(req, apiKeyPrincipal);
-      return apiKeyPrincipal;
-    }
-
-    return null;
+    const rawApiKeyPrincipal = await this.authenticateStandaloneRequest(req);
+    if (!rawApiKeyPrincipal) return null;
+    const apiKeyPrincipal = clampAdminReadOnly(rawApiKeyPrincipal);
+    attachPrincipalToRequest(req, apiKeyPrincipal);
+    return apiKeyPrincipal;
   }
 
   async resolvePrincipalForServing(serving: McpServing): Promise<McpPrincipal | null> {
@@ -231,13 +261,14 @@ export class McpAuthService implements McpTokenVerifier {
     if (!verifier) return null;
     const verified = await verifier.verify(token);
     if (!verified) return null;
+    const principal = clampAdminReadOnly(verified.principal);
     return {
       token,
       clientId: verified.clientId,
-      scopes: [...verified.principal.scopes],
+      scopes: [...principal.scopes],
       expiresAt: verified.expiresAt,
       resource: resourceUrl,
-      extra: { principal: verified.principal },
+      extra: { principal },
     };
   }
 
@@ -303,22 +334,21 @@ export class McpAuthService implements McpTokenVerifier {
 
     let scopes: string[];
     if (Array.isArray(record.mcpScopes) && record.mcpScopes.length > 0) {
-      scopes = [...record.mcpScopes];
+      scopes =
+        record.scope === 'org'
+          ? record.mcpScopes.filter((s) => s === 'token:org:read')
+          : record.mcpScopes.filter((s) => ALLOWED_TOKEN_SCOPES.has(s));
     } else {
       scopes = [...ROLE_TO_SCOPES[role]];
     }
 
-    if (record.scope === 'admin' && process.env.MCP_ADMIN_READONLY === 'true') {
-      scopes = ['token:admin:read'];
-    }
-
-    return {
+    return clampAdminReadOnly({
       actorId: record.id,
       authMode: 'api_key',
       role,
       scopes: new Set(scopes),
       orgId: record.orgId ?? undefined,
       apiKeyId: record.id,
-    };
+    });
   }
 }

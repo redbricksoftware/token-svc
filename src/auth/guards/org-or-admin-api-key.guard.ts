@@ -18,7 +18,7 @@ export class OrgOrAdminApiKeyGuard implements CanActivate {
 
     const req = ctx.switchToHttp().getRequest<RequestWithApiAuth>();
 
-    const adminKey = req.header('x-admin-key');
+    const adminKey = req.header('x-admin-key')?.trim();
     if (adminKey) {
       const record = await this.apiKeys.verify(adminKey);
       if (!record || record.scope !== 'admin') throw new UnauthorizedException('Invalid admin key');

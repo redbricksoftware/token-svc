@@ -4,7 +4,7 @@
  * Round-trip tests parse our output back through a tiny RFC 4180 dequoter
  * to confirm every value survives the encode/decode cycle.
  */
-import { csvEscape } from './csv.helpers.js';
+import { csvEscape, csvEscapeWithDelimiter } from './csv.helpers.js';
 
 /**
  * Minimal CSV field parser sufficient for round-trip tests. Accepts a single
@@ -93,6 +93,13 @@ describe('csvEscape', () => {
 
     it('still quotes a neutralized value that also contains a comma', () => {
       expect(csvEscape('=a,b')).toBe('"\'=a,b"');
+    });
+
+    it('quotes values containing custom delimiters and neutralizes formulas', () => {
+      expect(csvEscapeWithDelimiter('a;b', ';')).toBe('"a;b"');
+      expect(csvEscapeWithDelimiter('a|b', '|')).toBe('"a|b"');
+      expect(csvEscapeWithDelimiter('=a;b', ';')).toBe('"\'=a;b"');
+      expect(csvEscapeWithDelimiter('plain', ';')).toBe('plain');
     });
   });
 });

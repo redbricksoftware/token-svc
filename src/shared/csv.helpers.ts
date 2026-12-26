@@ -7,6 +7,10 @@
  * below lives in exactly one place.
  */
 export function csvEscape(v: unknown): string {
+  return csvEscapeWithDelimiter(v, ',');
+}
+
+export function csvEscapeWithDelimiter(v: unknown, delimiter: string): string {
   if (v == null) return '';
   let s: string;
   if (typeof v === 'string') {
@@ -26,6 +30,8 @@ export function csvEscape(v: unknown): string {
   if (s.length > 0 && /^[=+\-@\t\r]/.test(s)) {
     s = `'${s}`;
   }
-  if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  if (/[",\n\r]/.test(s) || (delimiter.length > 0 && s.includes(delimiter))) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
   return s;
 }

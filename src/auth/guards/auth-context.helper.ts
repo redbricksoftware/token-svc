@@ -2,6 +2,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import { AiExecutionContext } from '@nestjs/ai';
 import { McpExecutionContext } from '@nestjs/mcp';
 import type { Request } from 'express';
+import { attachPrincipalToRequest, type McpPrincipal, type McpRequestLike } from '../../ai/mcp/mcp-auth.types.js';
 
 export interface AuthApiKeyInfo {
   id: string;
@@ -12,6 +13,7 @@ export interface RequestWithApiAuth extends Request {
   orgId?: string;
   apiKeyId?: string;
   apiKey?: AuthApiKeyInfo;
+  mcpPrincipal?: McpPrincipal;
 }
 
 export interface AiCallerUser {
@@ -36,6 +38,7 @@ export function resolveNonHttpCaller(ctx: ExecutionContext): ResolvedNonHttpCall
 
   if (type === 'ai') {
     const callCtx = AiExecutionContext.create(ctx).getContext<RequestWithApiAuth, AiCallerUser>();
+    if (!callCtx) return null;
     const req = callCtx.request;
     const user = callCtx.user;
     const scopes = callCtx.scopes;
@@ -56,13 +59,20 @@ export function resolveNonHttpCaller(ctx: ExecutionContext): ResolvedNonHttpCall
   }
 
   if (type === 'mcp') {
-    const req = McpExecutionContext.create(ctx).getRequest<RequestWithApiAuth>();
-    if (!req?.apiKey) return null;
-    if (req.apiKey.scope === 'admin') {
-      return { scope: 'admin', apiKeyId: req.apiKeyId ?? req.apiKey.id };
+    const mcpCtx = McpExecutionContext.create(ctx);
+    const req = mcpCtx.getRequest<RequestWithApiAuth>();
+    const authInfoPrincipal = mcpCtx.getAuthInfo()?.extra?.principal as McpPrincipal | undefined;
+    const principal = authInfoPrincipal ?? req?.mcpPrincipal;
+    if (principal && req) {
+      attachPrincipalToRequest(req as unknown as McpRequestLike, principal);
     }
-    if (req.apiKey.scope === 'org' && typeof req.orgId === 'string' && req.orgId.length > 0) {
-      return { scope: 'org', orgId: req.orgId, apiKeyId: req.apiKeyId ?? req.apiKey.id };
+    if (req?.apiKey) {
+      if (req.apiKey.scope === 'admin') {
+        return { scope: 'admin', apiKeyId: req.apiKeyId ?? req.apiKey.id };
+      }
+      if (req.apiKey.scope === 'org' && typeof req.orgId === 'string' && req.orgId.length > 0) {
+        return { scope: 'org', orgId: req.orgId, apiKeyId: req.apiKeyId ?? req.apiKey.id };
+      }
     }
     return null;
   }

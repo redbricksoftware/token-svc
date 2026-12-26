@@ -166,10 +166,12 @@ export class MeterAggregationService {
     }
 
     // 2. Active meters aggregated & rated for the period
+    // Period bounds are [from, to), so resolve rate card at the last ms inside the period.
+    const periodEffectiveAt = to.getTime() > from.getTime() ? new Date(to.getTime() - 1) : from;
     const activeMeters = (await this.meters.listMeters()).filter((m) => m.isActive);
     for (const meter of activeMeters) {
       const qtyMicro = await this.aggregateMeter(orgId, meter, from, to);
-      const card = await this.meters.resolveActiveRateCard(meter.id, orgId, to);
+      const card = await this.meters.resolveActiveRateCard(meter.id, orgId, periodEffectiveAt);
       const hasMinCharge = card?.minimumChargeCents !== null && card?.minimumChargeCents !== undefined && card.minimumChargeCents > 0n;
       if (qtyMicro === 0n && !hasMinCharge) continue;
       const rated = card ? rateQuantityMicro(qtyMicro, card, peg) : { totalMicroCents: 0n, totalCents: 0n, effectiveUnitPriceMicroCents: 0n, creditsMicro: 0n };

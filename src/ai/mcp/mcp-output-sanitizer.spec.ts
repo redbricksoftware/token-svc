@@ -75,4 +75,40 @@ describe('mcp-output-sanitizer', () => {
     expect(out.nested.plaintext).toBe('[REDACTED]');
     expect(out.nested.note).toBe('leaked [REDACTED]');
   });
+
+  it('normalizes snake_case/hyphenated secret keys, preserves shared non-circular DAG refs, and handles non-plain objects', () => {
+    const sharedLeaf = { label: 'shared', api_key: 'sk_live_secret1234', tokensIn: 100 };
+    class FakeEntity {
+      webhook_secret = 'whsec_entity123';
+      authorization = 'Bearer my.jwt.tok';
+      note = 'stripe=sk_test_abcdef123456 wh=whsec_abcdef123456 basic=Basic dXNlcjpwYXNz';
+    }
+    const input = {
+      first: sharedLeaf,
+      second: sharedLeaf,
+      entity: new FakeEntity(),
+      err: new Error('failed with tok_admin_secret999'),
+      buf: Buffer.from('abc'),
+      map: new Map([['x-admin-key', 'secret-val']]),
+      set: new Set(['rk_live_1234567890', 'ok']),
+      nestedPlaintextBypassAttempt: markOneTimePlaintext({
+        plaintext: { nestedSecret: 'must-redact' } as unknown as string,
+      }),
+    };
+
+    const out = sanitizeMcpOutput(input) as Record<string, unknown>;
+    // DAG shared references MUST NOT be corrupted into [CIRCULAR]
+    expect(out.first).toEqual({ label: 'shared', api_key: '[REDACTED]', tokensIn: 100 });
+    expect(out.second).toEqual({ label: 'shared', api_key: '[REDACTED]', tokensIn: 100 });
+
+    const ent = out.entity as Record<string, unknown>;
+    expect(ent.webhook_secret).toBe('[REDACTED]');
+    expect(ent.authorization).toBe('[REDACTED]');
+    expect(ent.note).toBe('stripe=[REDACTED] wh=[REDACTED] basic=Basic [REDACTED]');
+
+    expect(out.err).toEqual({ name: 'Error', message: 'failed with [REDACTED]' });
+    expect(out.buf).toBe('[BINARY]');
+    expect(out.map).toEqual({ 'x-admin-key': '[REDACTED]' });
+    expect(out.set).toEqual(['[REDACTED]', 'ok']);
+  });
 });

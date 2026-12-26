@@ -120,4 +120,58 @@ describe('meter-rating.service', () => {
     // 50 units -> 45 billable -> $20 + $35 = $55 -> capped at $20.00
     expect(rateQuantityMicro(50_000_000n, card).totalCents).toBe(2000n);
   });
+
+  describe('Manual Test Plan Scenario 5 & 6 exact rating math', () => {
+    it('API Calls (graduated + 1,000 free tier): 15,000 calls = $115.00', () => {
+      const apiCallsCard = {
+        pricingModel: PricingModelENUM.GRADUATED,
+        unitPriceMicroCents: 0n,
+        packageSizeMicro: null,
+        includedQuantityMicro: 1_000_000_000n, // 1,000 free calls
+        tiers: [
+          { upToUnitsMicro: '9000000000', unitPriceMicroCents: '1000000' }, // next 9,000 @ $0.01 = $90
+          { upToUnitsMicro: null, unitPriceMicroCents: '500000' }, // above 10,000 @ $0.005 = $25
+        ],
+      };
+      const res = rateQuantityMicro(15_000_000_000n, apiCallsCard);
+      expect(res.totalCents).toBe(11_500n); // $115.00
+    });
+
+    it('Active Seats (per-unit $15 + $75 monthly minimum): 2 seats = $75.00, 10 seats = $150.00', () => {
+      const seatsCard = {
+        pricingModel: PricingModelENUM.PER_UNIT,
+        unitPriceMicroCents: 1_500_000_000n, // $15.00/seat
+        packageSizeMicro: null,
+        minimumChargeCents: 7_500n, // $75.00 minimum
+        tiers: null,
+      };
+      expect(rateQuantityMicro(2_000_000n, seatsCard).totalCents).toBe(7_500n);
+      expect(rateQuantityMicro(10_000_000n, seatsCard).totalCents).toBe(15_000n);
+    });
+
+    it('GPU Compute Hours (volume discount + fractional + $500 max cap): 1.5 hrs = $6.00, 200 hrs = $500.00', () => {
+      const gpuCard = {
+        pricingModel: PricingModelENUM.VOLUME,
+        unitPriceMicroCents: 0n,
+        packageSizeMicro: null,
+        maximumChargeCents: 50_000n, // $500.00 cap
+        tiers: [
+          { upToUnitsMicro: '100000000', unitPriceMicroCents: '400000000' }, // <=100 hrs @ $4/hr
+          { upToUnitsMicro: null, unitPriceMicroCents: '300000000' }, // >100 hrs @ $3/hr
+        ],
+      };
+      expect(rateQuantityMicro(1_500_000n, gpuCard).totalCents).toBe(600n);
+      expect(rateQuantityMicro(200_000_000n, gpuCard).totalCents).toBe(50_000n);
+    });
+
+    it('Consulting Hours (manual 2.5 hrs @ $200/hr) = $500.00', () => {
+      const consultingCard = {
+        pricingModel: PricingModelENUM.PER_UNIT,
+        unitPriceMicroCents: 20_000_000_000n, // $200.00/hr
+        packageSizeMicro: null,
+        tiers: null,
+      };
+      expect(rateQuantityMicro(2_500_000n, consultingCard).totalCents).toBe(50_000n);
+    });
+  });
 });

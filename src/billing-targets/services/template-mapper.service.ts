@@ -6,7 +6,7 @@ import {
   type OrgPeriodRatingSummaryDTO,
   type RatedLineItemDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
-import { csvEscape } from '../../shared/csv.helpers.js';
+import { csvEscapeWithDelimiter } from '../../shared/csv.helpers.js';
 
 const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -113,7 +113,7 @@ export class TemplateMapperService {
     const rows: string[] = [];
 
     if (includeHeader) {
-      rows.push(config.columns.map((c) => csvEscape(c.header)).join(delimiter));
+      rows.push(config.columns.map((c) => csvEscapeWithDelimiter(c.header, delimiter)).join(delimiter));
     }
 
     for (const line of summary.lines) {
@@ -121,7 +121,7 @@ export class TemplateMapperService {
       const cells = config.columns.map((col) => {
         const raw = getPath(ctx, col.source);
         const transformed = applyMappingTransform(raw, col.transform);
-        return csvEscape(transformed);
+        return csvEscapeWithDelimiter(transformed, delimiter);
       });
       rows.push(cells.join(delimiter));
     }

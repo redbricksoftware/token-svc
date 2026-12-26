@@ -25,7 +25,7 @@ export class AiToolAuditInterceptor implements NestInterceptor {
     if (type === 'mcp') {
       const mcpCtx = McpExecutionContext.create(context);
       const req = mcpCtx.getRequest<McpRequestLike>();
-      const principal = req?.mcpPrincipal;
+      const principal = (mcpCtx.getAuthInfo()?.extra?.principal as McpRequestLike['mcpPrincipal'] | undefined) ?? req?.mcpPrincipal;
       const toolName = mcpCtx.getName() ?? context.getHandler().name;
       const rawInput = context.getArgByIndex<unknown>(0);
       const dryRun =
@@ -82,7 +82,7 @@ export class AiToolAuditInterceptor implements NestInterceptor {
           this.logger.log({ ...meta, ok: true, durationMs: Date.now() - startedAt }, 'ai.tool.call');
         },
         error: (err: unknown) => {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = redactSecretString(err instanceof Error ? err.message : String(err));
           this.logger.warn({ ...meta, ok: false, durationMs: Date.now() - startedAt, error: message }, 'ai.tool.call');
         },
       }),

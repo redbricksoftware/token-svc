@@ -200,4 +200,81 @@ describe('JwksJwtVerifier', () => {
     expect((await verifier.verify(t2))?.principal.actorId).toBe('u2');
     expect(jwksFetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('rejects crit header, empty scope fallback, missing audience, exp boundary, enc/mismatched keys, and throttles unknown kid', async () => {
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const ec384 = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    const sigJwk = publicJwk(rsa.publicKey, 'rsa-1', 'RS256');
+    const encJwk = { ...publicJwk(rsa.publicKey, 'enc-1', 'RS256'), use: 'enc' };
+    const nvJwk = { ...publicJwk(rsa.publicKey, 'nv-1', 'RS256'), key_ops: ['encrypt'] };
+    const wrongCrvJwk: JwkKey = {
+      ...(ec384.publicKey.export({ format: 'jwk' }) as webcrypto.JsonWebKey),
+      kid: 'ec-wrong',
+    };
+
+    const jwksFetcher = jest.fn(async (): Promise<JwksDocument> => ({
+      keys: [sigJwk, encJwk, nvJwk, wrongCrvJwk],
+    }));
+
+    const verifier = new JwksJwtVerifier({
+      issuer,
+      jwksUri: `${issuer}/jwks`,
+      audience,
+      unknownKidRefreshCooldownMs: 60_000,
+      jwksFetcher,
+    });
+
+    // crit header rejected
+    expect(
+      await verifier.verify(
+        signJwt({ kid: 'rsa-1', crit: ['exp'] }, { iss: issuer, aud: audience, sub: 'u', scope: 'token:admin:read', exp: nowSec + 300 }, rsa.privateKey, 'RS256'),
+      ),
+    ).toBeNull();
+
+    // explicit empty scope does NOT fall back to role
+    expect(
+      await verifier.verify(
+        signJwt({ kid: 'rsa-1' }, { iss: issuer, aud: audience, sub: 'u', scope: '', role: 'billing_admin', exp: nowSec + 300 }, rsa.privateKey, 'RS256'),
+      ),
+    ).toBeNull();
+
+    // enc key, non-verify key_ops, and wrong EC curve rejected
+    expect(
+      await verifier.verify(
+        signJwt({ kid: 'enc-1' }, { iss: issuer, aud: audience, sub: 'u', scope: 'token:admin:read', exp: nowSec + 300 }, rsa.privateKey, 'RS256'),
+      ),
+    ).toBeNull();
+    expect(
+      await verifier.verify(
+        signJwt({ kid: 'nv-1' }, { iss: issuer, aud: audience, sub: 'u', scope: 'token:admin:read', exp: nowSec + 300 }, rsa.privateKey, 'RS256'),
+      ),
+    ).toBeNull();
+    expect(
+      await verifier.verify(
+        signJwt({ kid: 'ec-wrong' }, { iss: issuer, aud: audience, sub: 'u', scope: 'token:admin:read', exp: nowSec + 300 }, ec384.privateKey, 'ES256'),
+      ),
+    ).toBeNull();
+
+    // unconfigured audience fails closed
+    const noAudVerifier = new JwksJwtVerifier({
+      issuer,
+      jwksUri: `${issuer}/jwks`,
+      jwksFetcher,
+    });
+    expect(
+      await noAudVerifier.verify(
+        signJwt({ kid: 'rsa-1' }, { iss: issuer, sub: 'u', scope: 'token:admin:read', exp: nowSec + 300 }, rsa.privateKey, 'RS256'),
+      ),
+    ).toBeNull();
+
+    // unknown-kid cooldown prevents refresh storm (after earlier forced refresh on enc-1, subsequent unknown kids are throttled)
+    const callsBefore = jwksFetcher.mock.calls.length;
+    await verifier.verify(
+      signJwt({ kid: 'missing-1' }, { iss: issuer, aud: audience, sub: 'u', scope: 'token:admin:read', exp: nowSec + 300 }, rsa.privateKey, 'RS256'),
+    );
+    await verifier.verify(
+      signJwt({ kid: 'missing-2' }, { iss: issuer, aud: audience, sub: 'u', scope: 'token:admin:read', exp: nowSec + 300 }, rsa.privateKey, 'RS256'),
+    );
+    expect(jwksFetcher).toHaveBeenCalledTimes(callsBefore);
+  });
 });

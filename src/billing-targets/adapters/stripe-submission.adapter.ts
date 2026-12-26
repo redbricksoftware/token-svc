@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { OrgPeriodRatingSummaryDTO, StripeTargetConfigDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { roundDiv } from '../../credit/shared/credit.helpers.js';
-import { fetchPinned } from '../../shared/fetch-pinned.js';
+import { fetchPinned, readResponseTextBounded } from '../../shared/fetch-pinned.js';
 import type { AdapterSubmissionResult } from './csv-template.adapter.js';
 
 const STRIPE_METER_EVENTS_URL = 'https://api.stripe.com/v1/billing/meter_events';
@@ -96,7 +96,7 @@ export class StripeSubmissionAdapter {
         },
         async (resp) => ({
           status: resp.status,
-          errorBody: resp.status < 200 || resp.status >= 300 ? (await resp.text().catch(() => '')).slice(0, MAX_ERR_BODY) : '',
+          errorBody: resp.status < 200 || resp.status >= 300 ? await readResponseTextBounded(resp, MAX_ERR_BODY) : '',
         }),
       );
       if (status < 200 || status >= 300) {
