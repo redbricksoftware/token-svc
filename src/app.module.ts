@@ -24,8 +24,11 @@ import { ReconModule } from './recon/recon.module.js';
 import { BullConnection, BullConnectionModule } from './shared/bull-connection.js';
 import { RedisModule } from './shared/redis.module.js';
 import { ApiKeyThrottlerModule } from './auth/throttler/api-key-throttler.module.js';
+import { BillingExportRun } from './billing-export/entities/billing-export-run.entity.js';
 import { TokenAiModule } from './ai/ai.module.js';
 import { AdminMetersBillingAiTools } from './ai/tools/admin-meters-billing-ai.tools.js';
+import { McpMetersBillingTools } from './ai/tools/mcp-meters-billing.tools.js';
+import { McpPlansFeaturesTools } from './ai/tools/mcp-plans-features.tools.js';
 import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
 
 @Module({
@@ -72,8 +75,19 @@ import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
     BillingTargetsModule,
     TokenAiModule.register(
       { includeMeterTools: true, includeBillingTargetTools: true },
-      [MetersModule, BillingTargetsModule],
-      [OrgMetersAiTools, AdminMetersBillingAiTools],
+      [
+        PlansModule,
+        MetersModule,
+        BillingTargetsModule,
+        BillingExportModule,
+        TypeOrmModule.forFeature([BillingExportRun]),
+      ],
+      [
+        OrgMetersAiTools,
+        AdminMetersBillingAiTools,
+        McpPlansFeaturesTools,
+        McpMetersBillingTools,
+      ],
     ),
     JobsModule,
     ReconModule,

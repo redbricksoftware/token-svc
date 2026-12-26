@@ -28,6 +28,15 @@ export class OrgOrAdminApiKeyGuard implements CanActivate {
     }
 
     const header = req.header('authorization') ?? '';
+    const adminBearerMatch = /^Bearer\s+(tok_admin_\S+)$/.exec(header);
+    if (adminBearerMatch) {
+      const record = await this.apiKeys.verify(adminBearerMatch[1]);
+      if (!record || record.scope !== 'admin') throw new UnauthorizedException('Invalid admin key');
+      req.apiKeyId = record.id;
+      req.apiKey = { id: record.id, scope: record.scope };
+      return true;
+    }
+
     const match = /^Bearer\s+(tok_live_\S+)$/.exec(header);
     if (match) {
       const record = await this.apiKeys.verify(match[1]);

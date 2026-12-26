@@ -1,6 +1,7 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { ServiceUnavailableException, type Type } from '@nestjs/common';
 import type { LanguageModel } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
+import type { McpAuthValidator } from './mcp/mcp-auth.types.js';
 
 /**
  * Optional DI token allowing unit/e2e tests to inject a `@nestjs/ai/testing`
@@ -15,6 +16,8 @@ export interface TokenAiModuleOptions {
   includeMeterTools?: boolean;
   /** Include standalone-only billing target tools. Default: false (for `token-svc` portability). */
   includeBillingTargetTools?: boolean;
+  /** Optional custom MCP auth validator injected by host platform (Layer 1 auth). */
+  authValidator?: McpAuthValidator | Type<McpAuthValidator>;
 }
 
 export const ORG_CORE_TOOL_NAMES = [

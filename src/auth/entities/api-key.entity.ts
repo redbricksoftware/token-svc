@@ -18,6 +18,8 @@ export class ApiKey {
   /** SHA-256 of the key; null for a key from before that has not been used since. */
   @Column({ name: 'key_digest', type: 'text', nullable: true }) keyDigest!: string | null;
   @Column({ type: 'enum', enum: ['org', 'admin'], enumName: 'api_key_scope' }) scope!: 'org' | 'admin';
+  @Column({ name: 'mcp_role', type: 'varchar', length: 32, nullable: true }) mcpRole?: 'org_viewer' | 'viewer' | 'operator' | 'billing_admin' | null;
+  @Column({ name: 'mcp_scopes', type: 'text', array: true, nullable: true }) mcpScopes?: string[] | null;
   @Column({ name: 'last_used_at', type: 'timestamptz', nullable: true }) lastUsedAt!: Date | null;
   @Column({ name: 'revoked_at', type: 'timestamptz', nullable: true }) revokedAt!: Date | null;
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' }) createdAt!: Date;

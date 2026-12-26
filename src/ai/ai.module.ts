@@ -5,8 +5,6 @@ import { AiModule } from '@nestjs/ai';
 import { McpModule } from '@nestjs/mcp';
 import { AlertsModule } from '../alerts/alerts.module.js';
 import { AuthModule } from '../auth/auth.module.js';
-import type { RequestWithApiAuth } from '../auth/guards/auth-context.helper.js';
-import { OrgOrAdminApiKeyGuard } from '../auth/guards/org-or-admin-api-key.guard.js';
 import { ApiKeyThrottlerModule } from '../auth/throttler/api-key-throttler.module.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
 import { CreditReservation } from '../credit/entities/credit-reservation.entity.js';
@@ -18,8 +16,6 @@ import { RedisModule } from '../shared/redis.module.js';
 import { UsageModule } from '../usage/usage.module.js';
 import {
   AI_MODULE_FEATURE_OPTIONS,
-  ALL_ADMIN_TOOL_NAMES,
-  ALL_ORG_TOOL_NAMES,
   createUnconfiguredSentinelModel,
   type TokenAiModuleOptions,
 } from './ai.constants.js';
@@ -29,11 +25,21 @@ import { AiStatusController } from './controllers/ai-status.controller.js';
 import { OrgAiController } from './controllers/org-ai.controller.js';
 import { AiSettings } from './entities/ai-settings.entity.js';
 import { AiToolAuditInterceptor } from './interceptors/ai-tool-audit.interceptor.js';
+import { McpAuthModule } from './mcp/mcp-auth.module.js';
+import { McpAuthService } from './mcp/mcp-auth.service.js';
+import {
+  isPrincipalAuthorizedForScopes,
+  TOKEN_MCP_SCOPES,
+  TOOL_SCOPE_REGISTRY,
+} from './mcp/mcp-auth.types.js';
+import { McpScopeGuard } from './mcp/mcp-scope.guard.js';
 import { AiModelFactory } from './services/ai-model.factory.js';
 import { AiProposalService } from './services/ai-proposal.service.js';
 import { AiSelfMeteringService } from './services/ai-self-metering.service.js';
 import { AiSettingsService } from './services/ai-settings.service.js';
 import { AdminAiTools } from './tools/admin-ai.tools.js';
+import { McpCatalogCreditTools } from './tools/mcp-catalog-credit.tools.js';
+import { McpOrgsOpsTools } from './tools/mcp-orgs-ops.tools.js';
 import { OrgAiTools } from './tools/org-ai.tools.js';
 
 /**
@@ -45,27 +51,50 @@ import { OrgAiTools } from './tools/org-ai.tools.js';
  */
 @Module({})
 export class TokenAiModule {
-  static register(options: TokenAiModuleOptions = {}, extraImports: DynamicModule['imports'] = [], extraProviders: Provider[] = []): DynamicModule {
+  static register(
+    options: TokenAiModuleOptions = {},
+    extraImports: DynamicModule['imports'] = [],
+    extraProviders: Provider[] = [],
+  ): DynamicModule {
     const mcpEnabled = process.env.AI_MCP_ENABLED === 'true';
+    const oauthIssuer = process.env.MCP_OAUTH_ISSUER?.trim();
+    const oauthResource = process.env.MCP_OAUTH_RESOURCE?.trim();
+    const oauthConfigured = Boolean(oauthIssuer && oauthResource);
+
+    const mcpAuthModule = McpAuthModule.register(options.authValidator);
 
     const mcpImports: NonNullable<DynamicModule['imports']> = mcpEnabled
       ? [
-          McpModule.forRoot({
-            name: 'token-svc',
-            version: '0.1.0',
+          McpModule.forRootAsync({
             path: 'v1/mcp',
-            decorators: [UseGuards(OrgOrAdminApiKeyGuard)],
-            filter: (primitives, serving) => {
-              const req = serving.request as RequestWithApiAuth | undefined;
-              const scope = req?.apiKey?.scope;
-              if (scope === 'admin') {
-                return { tools: primitives.tools.filter((t) => ALL_ADMIN_TOOL_NAMES.has(t.name)) };
-              }
-              if (scope === 'org') {
-                return { tools: primitives.tools.filter((t) => ALL_ORG_TOOL_NAMES.has(t.name)) };
-              }
-              return { tools: [] };
-            },
+            decorators: oauthConfigured ? [] : [UseGuards(McpScopeGuard)],
+            imports: [mcpAuthModule],
+            inject: [McpAuthService],
+            useFactory: (mcpAuthService: McpAuthService) => ({
+              name: 'token-svc',
+              version: '0.1.0',
+              ...(oauthConfigured
+                ? {
+                    auth: {
+                      verifier: mcpAuthService,
+                      resource: oauthResource!,
+                      authorizationServers: [oauthIssuer!],
+                      scopesSupported: [...TOKEN_MCP_SCOPES],
+                    },
+                  }
+                : {}),
+              filter: async (primitives, serving) => {
+                const principal = await mcpAuthService.resolvePrincipalForServing(serving);
+                if (!principal) {
+                  return { tools: [] };
+                }
+                return {
+                  tools: primitives.tools.filter((t) =>
+                    isPrincipalAuthorizedForScopes(principal, TOOL_SCOPE_REGISTRY.get(t.name)),
+                  ),
+                };
+              },
+            }),
           }),
         ]
       : [];
@@ -77,6 +106,7 @@ export class TokenAiModule {
         TypeOrmModule.forFeature([AiSettings, CreditReservation]),
         RedisModule,
         AuthModule,
+        mcpAuthModule,
         ApiKeyThrottlerModule,
         CatalogModule,
         CreditModule,
@@ -115,9 +145,18 @@ export class TokenAiModule {
         AiToolAuditInterceptor,
         OrgAiTools,
         AdminAiTools,
+        McpCatalogCreditTools,
+        McpOrgsOpsTools,
         ...extraProviders,
       ],
-      exports: [AiSettingsService, AiModelFactory, AiProposalService, AiSelfMeteringService],
+      exports: [
+        AiSettingsService,
+        AiModelFactory,
+        AiProposalService,
+        AiSelfMeteringService,
+        McpAuthService,
+        McpScopeGuard,
+      ],
     };
   }
 }

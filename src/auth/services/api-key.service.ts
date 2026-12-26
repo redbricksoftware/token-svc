@@ -68,7 +68,14 @@ export class ApiKeyService {
 
   constructor(@InjectRepository(ApiKey) private readonly repo: Repository<ApiKey>) {}
 
-  async issue(opts: { scope: Scope; orgId: string | null; name: string; actorKeyId?: string }): Promise<{ plaintext: string; record: ApiKey }> {
+  async issue(opts: {
+    scope: Scope;
+    orgId: string | null;
+    name: string;
+    actorKeyId?: string;
+    mcpRole?: 'org_viewer' | 'viewer' | 'operator' | 'billing_admin' | null;
+    mcpScopes?: string[] | null;
+  }): Promise<{ plaintext: string; record: ApiKey }> {
     const { plaintext, prefix } = generateApiKey(opts.scope);
     const keyHash = await bcrypt.hash(plaintext, BCRYPT_COST);
     let record: ApiKey;
@@ -81,6 +88,8 @@ export class ApiKeyService {
           keyPrefix: prefix,
           keyHash,
           keyDigest: digestApiKey(plaintext),
+          mcpRole: opts.mcpRole ?? null,
+          mcpScopes: opts.mcpScopes ?? null,
         }),
       );
     } catch (err: unknown) {

@@ -1,0 +1,357 @@
+import { BadRequestException, Injectable, UnauthorizedException, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Tool, type McpContext } from '@nestjs/mcp';
+import {
+  BillingModeENUM,
+  ChargeCadenceENUM,
+  ChargeKindENUM,
+  CreditBillingPeriodENUM,
+  MeterCapWindowENUM,
+} from '@redbricksoftware/token-svc-sdk/types';
+import { z } from 'zod';
+import { MeterAggregationService } from '../../meters/services/meter-aggregation.service.js';
+import { MeterAnalyticsService } from '../../meters/services/meter-analytics.service.js';
+import { toFeatureDefinitionDTO } from '../../plans/dto/feature-definitions.dto.js';
+import { toOrgPlanAssignmentDTO, toPlanDTO } from '../../plans/dto/plans.dto.js';
+import { FeatureValueTypeENUM } from '../../plans/entities/feature-definition.entity.js';
+import { FeatureDefinitionsService } from '../../plans/services/feature-definitions.service.js';
+import { PlansService } from '../../plans/services/plans.service.js';
+import { AiToolAuditInterceptor } from '../interceptors/ai-tool-audit.interceptor.js';
+import { McpScopes, type McpRequestLike } from '../mcp/mcp-auth.types.js';
+import { McpScopeGuard } from '../mcp/mcp-scope.guard.js';
+
+function pinnedOrgId(ctx: McpContext): string {
+  const req = ctx.request as McpRequestLike | undefined;
+  const orgId = req?.mcpPrincipal?.orgId ?? req?.orgId;
+  if (!orgId) {
+    throw new UnauthorizedException('Org-scoped MCP caller requires orgId');
+  }
+  return orgId;
+}
+
+const FeatureValueSchema = z.union([z.boolean(), z.number(), z.string(), z.array(z.string())]);
+const EntitlementValueSchema = z.union([z.boolean(), z.number(), z.string()]);
+
+const IdSchema = z.object({ id: z.string().uuid() });
+const OrgIdSchema = z.object({ orgId: z.string().uuid() });
+
+const CreateFeatureSchema = z.object({
+  key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/),
+  name: z.string().min(1).max(160),
+  description: z.string().max(2000).nullable().optional(),
+  valueType: z.nativeEnum(FeatureValueTypeENUM),
+  options: z.array(z.string()).max(100).optional(),
+  defaultValue: FeatureValueSchema.nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+
+const UpdateFeatureSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(160).optional(),
+  description: z.string().max(2000).nullable().optional(),
+  valueType: z.nativeEnum(FeatureValueTypeENUM).optional(),
+  options: z.array(z.string()).max(100).optional(),
+  defaultValue: FeatureValueSchema.nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+
+const PlanCreditPolicyDefaultsSchema = z.object({
+  billingMode: z.nativeEnum(BillingModeENUM).optional(),
+  billingPeriod: z.nativeEnum(CreditBillingPeriodENUM).optional(),
+  allotmentCredits: z.string().regex(/^\d+$/).optional(),
+  overageCapCredits: z.string().regex(/^\d+$/).nullable().optional(),
+  rolloverPercent: z.number().int().min(0).max(100).optional(),
+  thresholdPercents: z.array(z.number().int().min(1).max(100)).max(10).optional(),
+  negotiatedOverageRateMicroCents: z.string().regex(/^\d+$/).nullable().optional(),
+  dailyCutoffCredits: z.string().regex(/^\d+$/).nullable().optional(),
+  weeklyCutoffCredits: z.string().regex(/^\d+$/).nullable().optional(),
+  dailyWarningCredits: z.string().regex(/^\d+$/).nullable().optional(),
+  weeklyWarningCredits: z.string().regex(/^\d+$/).nullable().optional(),
+  metered: z.boolean().optional(),
+});
+
+const PlanFeeDefaultSchema = z.object({
+  kind: z.nativeEnum(ChargeKindENUM),
+  cadence: z.nativeEnum(ChargeCadenceENUM),
+  sku: z.string().min(1).max(64),
+  name: z.string().min(1).max(200),
+  amountCents: z.string().regex(/^\d+$/),
+  currency: z.string().max(8).optional(),
+});
+
+const PlanMeterCapDefaultSchema = z.object({
+  meterSlug: z.string().min(1).max(64),
+  window: z.nativeEnum(MeterCapWindowENUM),
+  dimensionKey: z.string().max(128).nullable().optional(),
+  dimensionValue: z.string().max(200).nullable().optional(),
+  softCap: z.string().nullable().optional(),
+  hardCap: z.string().nullable().optional(),
+  thresholdPercents: z.array(z.number().int().min(1).max(100)).max(10).optional(),
+  enforceHardCap: z.boolean().optional(),
+});
+
+const CreatePlanSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
+  name: z.string().min(1).max(160),
+  description: z.string().max(2000).nullable().optional(),
+  isActive: z.boolean().optional(),
+  creditPolicyDefaults: PlanCreditPolicyDefaultsSchema.nullable().optional(),
+  feeDefaults: z.array(PlanFeeDefaultSchema).max(50).optional(),
+  meterCapDefaults: z.array(PlanMeterCapDefaultSchema).max(50).optional(),
+  entitlements: z.record(z.string(), EntitlementValueSchema).optional(),
+});
+
+const UpdatePlanSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(160).optional(),
+  description: z.string().max(2000).nullable().optional(),
+  isActive: z.boolean().optional(),
+  creditPolicyDefaults: PlanCreditPolicyDefaultsSchema.nullable().optional(),
+  feeDefaults: z.array(PlanFeeDefaultSchema).max(50).optional(),
+  meterCapDefaults: z.array(PlanMeterCapDefaultSchema).max(50).optional(),
+  entitlements: z.record(z.string(), EntitlementValueSchema).optional(),
+});
+
+const AssignOrgPlanSchema = z.object({
+  orgId: z.string().uuid(),
+  planId: z.string().uuid().optional(),
+  planSlug: z.string().max(64).optional(),
+  effectiveFrom: z.string().optional(),
+  applyDefaults: z.boolean().optional(),
+  entitlementOverrides: z.record(z.string(), EntitlementValueSchema).optional(),
+  dryRun: z.boolean().optional(),
+});
+
+const OrgMeterUsageSummarySchema = z.object({
+  from: z.string().describe('ISO-8601 period start (inclusive)'),
+  to: z.string().describe('ISO-8601 period end (exclusive)'),
+});
+
+const OrgMeterUsageBreakdownSchema = z.object({
+  meterSlug: z.string().min(1),
+  from: z.string(),
+  to: z.string(),
+  granularity: z.enum(['day', 'hour']).optional(),
+  groupBy: z.string().optional(),
+});
+
+@Injectable()
+@UseGuards(McpScopeGuard)
+@UseInterceptors(AiToolAuditInterceptor)
+export class McpPlansFeaturesTools {
+  constructor(
+    private readonly features: FeatureDefinitionsService,
+    private readonly plans: PlansService,
+    private readonly meterAgg: MeterAggregationService,
+    private readonly meterAnalytics: MeterAnalyticsService,
+  ) {}
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_list_features',
+    description: 'List configured feature definitions.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async listFeatures() {
+    const items = await this.features.listFeatures();
+    return { items: items.map(toFeatureDefinitionDTO), nextCursor: null };
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_feature',
+    description: 'Get a single feature definition by ID.',
+    inputSchema: IdSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getFeature(input: z.infer<typeof IdSchema>) {
+    return toFeatureDefinitionDTO(await this.features.getFeatureById(input.id));
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_create_feature',
+    description: 'Create a reusable feature definition.',
+    inputSchema: CreateFeatureSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  })
+  async createFeature(input: z.infer<typeof CreateFeatureSchema>) {
+    return toFeatureDefinitionDTO(await this.features.createFeature(input));
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_update_feature',
+    description: 'Update an existing feature definition.',
+    inputSchema: UpdateFeatureSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  })
+  async updateFeature(input: z.infer<typeof UpdateFeatureSchema>) {
+    const { id, ...dto } = input;
+    return toFeatureDefinitionDTO(await this.features.updateFeature(id, dto));
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_delete_feature',
+    description: 'Delete a feature definition (fails if referenced by plans or overrides).',
+    inputSchema: IdSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  })
+  async deleteFeature(input: z.infer<typeof IdSchema>) {
+    await this.features.deleteFeature(input.id);
+    return { deleted: true, id: input.id };
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_list_plans',
+    description: 'List reusable billing plans and entitlement templates.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async listPlans() {
+    const items = await this.plans.listPlans();
+    return { items: items.map(toPlanDTO), nextCursor: null };
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_plan',
+    description: 'Get a single plan by ID.',
+    inputSchema: IdSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getPlan(input: z.infer<typeof IdSchema>) {
+    return toPlanDTO(await this.plans.getPlanById(input.id));
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_create_plan',
+    description: 'Create a reusable plan bundling credit defaults, fees, meter caps, and entitlements.',
+    inputSchema: CreatePlanSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  })
+  async createPlan(input: z.infer<typeof CreatePlanSchema>) {
+    return toPlanDTO(await this.plans.createPlan(input));
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_update_plan',
+    description: 'Update an existing plan.',
+    inputSchema: UpdatePlanSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  })
+  async updatePlan(input: z.infer<typeof UpdatePlanSchema>) {
+    const { id, ...dto } = input;
+    return toPlanDTO(await this.plans.updatePlan(id, dto));
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_delete_plan',
+    description: 'Delete a plan (fails if active org assignments exist).',
+    inputSchema: IdSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  })
+  async deletePlan(input: z.infer<typeof IdSchema>) {
+    await this.plans.deletePlan(input.id);
+    return { deleted: true, id: input.id };
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_org_plan',
+    description: 'Get the active plan assignment for an organization (or null).',
+    inputSchema: OrgIdSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getOrgPlan(input: z.infer<typeof OrgIdSchema>) {
+    const assignment = await this.plans.getOrgPlan(input.orgId);
+    return assignment ? toOrgPlanAssignmentDTO(assignment) : null;
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_assign_org_plan',
+    description: 'Assign or switch an organization plan with optional entitlementOverrides and applyDefaults. Supports dryRun.',
+    inputSchema: AssignOrgPlanSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  })
+  async assignOrgPlan(input: z.infer<typeof AssignOrgPlanSchema>) {
+    const { orgId, dryRun, ...dto } = input;
+    if (dryRun) {
+      const current = await this.plans.getOrgPlan(orgId);
+      return {
+        dryRun: true,
+        orgId,
+        currentPlan: current ? toOrgPlanAssignmentDTO(current) : null,
+        proposedAssignment: dto,
+      };
+    }
+    return toOrgPlanAssignmentDTO(await this.plans.assignPlanToOrg(orgId, dto));
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_unassign_org_plan',
+    description: 'Unassign the active plan from an organization.',
+    inputSchema: OrgIdSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  })
+  async unassignOrgPlan(input: z.infer<typeof OrgIdSchema>) {
+    await this.plans.unassignPlanFromOrg(input.orgId);
+    return { unassigned: true, orgId: input.orgId };
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_org_entitlements',
+    description: 'Resolve merged plan entitlements, overrides, meter cap utilization, and credit verdict for an org.',
+    inputSchema: OrgIdSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getOrgEntitlements(input: z.infer<typeof OrgIdSchema>) {
+    return this.plans.resolveOrgEntitlements(input.orgId);
+  }
+
+  // Org-scoped self-service read tools (hard-pinned to principal.orgId)
+  @McpScopes('token:org:read')
+  @Tool({
+    name: 'org_get_entitlements',
+    description: 'Get the authenticated organization unified entitlements snapshot (plan, features, meter caps, credits).',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async orgGetEntitlements(_input: Record<string, never>, ctx: McpContext) {
+    return this.plans.resolveOrgEntitlements(pinnedOrgId(ctx));
+  }
+
+  @McpScopes('token:org:read')
+  @Tool({
+    name: 'org_get_meter_usage_summary',
+    description: 'Get rated period usage summary (LLM + meters + fees) for the authenticated organization.',
+    inputSchema: OrgMeterUsageSummarySchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async orgGetMeterUsageSummary(input: z.infer<typeof OrgMeterUsageSummarySchema>, ctx: McpContext) {
+    const orgId = pinnedOrgId(ctx);
+    const fromDate = new Date(input.from);
+    const toDate = new Date(input.to);
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime()) || fromDate >= toDate) {
+      throw new BadRequestException('from and to must be valid ISO-8601 dates with from < to');
+    }
+    return this.meterAgg.buildOrgPeriodSummary(orgId, fromDate, toDate);
+  }
+
+  @McpScopes('token:org:read')
+  @Tool({
+    name: 'org_get_meter_usage_breakdown',
+    description: 'Get time-bucketed meter usage breakdown for the authenticated organization.',
+    inputSchema: OrgMeterUsageBreakdownSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async orgGetMeterUsageBreakdown(input: z.infer<typeof OrgMeterUsageBreakdownSchema>, ctx: McpContext) {
+    const orgId = pinnedOrgId(ctx);
+    return this.meterAnalytics.getMeterBreakdown(orgId, input);
+  }
+}

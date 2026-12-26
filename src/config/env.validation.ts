@@ -185,6 +185,42 @@ export class EnvVars {
   AI_MCP_ENABLED?: string;
 
   @IsOptional()
+  @IsIn(['auto', 'custom', 'oauth', 'standalone'])
+  MCP_AUTH_MODE?: string;
+
+  @IsOptional()
+  @IsString()
+  MCP_OAUTH_ISSUER?: string;
+
+  @IsOptional()
+  @IsString()
+  MCP_OAUTH_JWKS_URI?: string;
+
+  @IsOptional()
+  @IsString()
+  MCP_OAUTH_RESOURCE?: string;
+
+  @IsOptional()
+  @IsString()
+  MCP_OAUTH_AUDIENCE?: string;
+
+  @IsOptional()
+  @IsString()
+  MCP_OAUTH_SCOPES_CLAIM?: string;
+
+  @IsOptional()
+  @IsString()
+  MCP_OAUTH_ROLE_CLAIM?: string;
+
+  @IsOptional()
+  @IsString()
+  MCP_OAUTH_ORG_CLAIM?: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  MCP_ADMIN_READONLY?: string;
+
+  @IsOptional()
   @IsString()
   AI_SELF_METER_ORG_ID?: string;
 

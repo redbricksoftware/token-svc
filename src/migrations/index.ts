@@ -7,6 +7,7 @@ import { CapAlertsAndWebhookDeliveries1700000000005 } from './1700000000005-cap-
 import { AiSettings1700000000006 } from './1700000000006-ai-settings.js';
 import { PlansEntitlementsAndRateCardTerms1700000000007 } from './1700000000007-plans-entitlements-and-rate-card-terms.js';
 import { FeatureDefinitions1700000000008 } from './1700000000008-feature-definitions.js';
+import { ApiKeyMcpRbac1700000000009 } from './1700000000009-api-key-mcp-rbac.js';
 
 export const MIGRATIONS = [
   InitialSchema1700000000000,
@@ -18,4 +19,5 @@ export const MIGRATIONS = [
   AiSettings1700000000006,
   PlansEntitlementsAndRateCardTerms1700000000007,
   FeatureDefinitions1700000000008,
+  ApiKeyMcpRbac1700000000009,
 ];
