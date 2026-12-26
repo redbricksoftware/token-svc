@@ -45,6 +45,9 @@ export class BillingSubmission {
   @Column({ name: 'external_ref', type: 'varchar', length: 255, nullable: true })
   externalRef!: string | null;
 
+  @Column({ name: 'idempotency_key', type: 'varchar', length: 200, nullable: true })
+  idempotencyKey!: string | null;
+
   @Column({ name: 'total_cents', type: 'bigint', default: '0', transformer: bigintTransformer })
   totalCents: bigint = 0n;
 

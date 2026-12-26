@@ -239,7 +239,7 @@ export class McpOrgsOpsTools {
     return toCreditPolicyDTO(policy, new Date(), latestChange);
   }
 
-  @McpScopes('token:admin:write')
+  @McpScopes('token:billing:admin')
   @Tool({
     name: 'token_svc_update_credit_policy',
     description: 'Partially update an organization credit policy (billing terms trigger period-close checks).',
@@ -455,7 +455,7 @@ export class McpOrgsOpsTools {
     };
   }
 
-  @McpScopes('token:admin:write')
+  @McpScopes('token:billing:admin')
   @Tool({
     name: 'token_svc_update_org_webhooks',
     description: 'Update alert/billing webhook URLs, secrets, filters, and recipients for an organization.',

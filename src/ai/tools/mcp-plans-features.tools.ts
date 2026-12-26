@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, UnauthorizedException, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException, UseGuards, UseInterceptors } from '@nestjs/common';
 import { Tool, type McpContext } from '@nestjs/mcp';
 import {
   BillingModeENUM,
@@ -278,7 +278,7 @@ export class McpPlansFeaturesTools {
     inputSchema: AssignOrgPlanSchema,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   })
-  async assignOrgPlan(input: z.infer<typeof AssignOrgPlanSchema>) {
+  async assignOrgPlan(input: z.infer<typeof AssignOrgPlanSchema>, ctx?: McpContext) {
     const { orgId, dryRun, ...dto } = input;
     if (dryRun) {
       const current = await this.plans.getOrgPlan(orgId);
@@ -288,6 +288,15 @@ export class McpPlansFeaturesTools {
         currentPlan: current ? toOrgPlanAssignmentDTO(current) : null,
         proposedAssignment: dto,
       };
+    }
+    if (dto.applyDefaults !== false) {
+      const req = ctx?.request as McpRequestLike | undefined;
+      const principal = req?.mcpPrincipal;
+      if (principal && !principal.scopes.has('token:billing:admin')) {
+        throw new ForbiddenException(
+          'Applying plan billing/metering defaults requires token:billing:admin scope (or pass applyDefaults: false)',
+        );
+      }
     }
     return toOrgPlanAssignmentDTO(await this.plans.assignPlanToOrg(orgId, dto));
   }

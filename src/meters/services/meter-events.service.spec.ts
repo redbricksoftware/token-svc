@@ -256,4 +256,31 @@ describe('MeterEventsService', () => {
     );
     expect(txRepo.save).toHaveBeenCalledTimes(1);
   });
+
+  it('voidEvent records voidedBy actor attribution and voidedAt timestamp', async () => {
+    const { eventsRepo, orgRepo, meters } = setup();
+    const row = {
+      id: 'ev-1',
+      orgId: 'o1',
+      billable: true,
+      waivedReason: null,
+      voidedBy: null,
+      voidedAt: null,
+    } as MeterEvent;
+    eventsRepo.findOne.mockResolvedValueOnce(row);
+    const svc = new MeterEventsService(
+      eventsRepo as unknown as Repository<MeterEvent>,
+      orgRepo as unknown as Repository<Organization>,
+      meters as unknown as MetersService,
+      { resolveAtOrNull: jest.fn().mockResolvedValue(null) } as unknown as CreditPricingService,
+    );
+
+    const before = Date.now();
+    const voided = await svc.voidEvent('o1', 'ev-1', 'duplicate charge', 'actor:billing-1');
+    expect(voided.billable).toBe(false);
+    expect(voided.waivedReason).toBe('duplicate charge');
+    expect(voided.voidedBy).toBe('actor:billing-1');
+    expect(voided.voidedAt).toBeInstanceOf(Date);
+    expect(voided.voidedAt!.getTime()).toBeGreaterThanOrEqual(before);
+  });
 });

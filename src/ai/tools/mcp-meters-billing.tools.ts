@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, UseGuards, UseInterceptors } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Tool } from '@nestjs/mcp';
+import { Tool, type McpContext } from '@nestjs/mcp';
 import {
   BillingSubmissionStatusENUM,
   BillingTargetCadenceENUM,
@@ -38,7 +38,7 @@ import { MeterEventsService } from '../../meters/services/meter-events.service.j
 import { MetersService } from '../../meters/services/meters.service.js';
 import { OrgFeeSchedulesService } from '../../meters/services/org-fee-schedules.service.js';
 import { AiToolAuditInterceptor } from '../interceptors/ai-tool-audit.interceptor.js';
-import { McpScopes } from '../mcp/mcp-auth.types.js';
+import { McpScopes, type McpRequestLike } from '../mcp/mcp-auth.types.js';
 import { McpScopeGuard } from '../mcp/mcp-scope.guard.js';
 
 const IdSchema = z.object({ id: z.string().uuid() });
@@ -417,8 +417,10 @@ export class McpMetersBillingTools {
     inputSchema: VoidMeterEventSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   })
-  async voidMeterEvent(input: z.infer<typeof VoidMeterEventSchema>) {
-    return toMeterEventRowDTO(await this.events.voidEvent(input.orgId, input.eventId, input.reason));
+  async voidMeterEvent(input: z.infer<typeof VoidMeterEventSchema>, ctx?: McpContext) {
+    const req = ctx?.request as McpRequestLike | undefined;
+    const actorId = req?.mcpPrincipal?.actorId ?? req?.apiKeyId ?? null;
+    return toMeterEventRowDTO(await this.events.voidEvent(input.orgId, input.eventId, input.reason, actorId));
   }
 
   @McpScopes('token:admin:read')
@@ -589,7 +591,7 @@ export class McpMetersBillingTools {
     return toBillingTargetDTO(await this.billingTargets.getTargetById(input.id));
   }
 
-  @McpScopes('token:admin:write')
+  @McpScopes('token:billing:admin')
   @Tool({
     name: 'token_svc_create_billing_target',
     description: 'Create a CSV_TEMPLATE, HTTP_MAPPED, or STRIPE billing submission target.',
@@ -605,7 +607,7 @@ export class McpMetersBillingTools {
     );
   }
 
-  @McpScopes('token:admin:write')
+  @McpScopes('token:billing:admin')
   @Tool({
     name: 'token_svc_update_billing_target',
     description: 'Update a billing submission target (preserves existing secrets when omitted).',
@@ -659,7 +661,7 @@ export class McpMetersBillingTools {
       const preview = await this.billingTargets.preview(id, { orgId, from, to });
       return { dryRun: true, idempotencyKey, preview };
     }
-    const submission = await this.billingTargets.submit(id, { orgId, from, to });
+    const submission = await this.billingTargets.submit(id, { orgId, from, to, idempotencyKey });
     return { ...toBillingSubmissionDTO(submission), idempotencyKey };
   }
 

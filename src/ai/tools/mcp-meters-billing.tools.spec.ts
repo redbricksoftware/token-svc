@@ -198,7 +198,7 @@ describe('McpMetersBillingTools', () => {
     );
     expect((await tools.listOrgMeterEvents({ orgId: ORG_ID })).items).toEqual([]);
     await tools.voidMeterEvent({ orgId: ORG_ID, eventId: ID, reason: 'duplicate' });
-    expect(events.voidEvent).toHaveBeenCalledWith(ORG_ID, ID, 'duplicate');
+    expect(events.voidEvent).toHaveBeenCalledWith(ORG_ID, ID, 'duplicate', null);
 
     await expect(
       tools.getOrgRatingSummary({ orgId: ORG_ID, from: '2026-12-05T00:00:00Z', to: '2026-12-01T00:00:00Z' }),

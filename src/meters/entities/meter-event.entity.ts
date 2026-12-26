@@ -64,6 +64,12 @@ export class MeterEvent {
   @Column({ name: 'waived_reason', type: 'varchar', length: 32, nullable: true })
   waivedReason!: string | null;
 
+  @Column({ name: 'voided_by', type: 'varchar', length: 200, nullable: true })
+  voidedBy!: string | null;
+
+  @Column({ name: 'voided_at', type: 'timestamptz', nullable: true })
+  voidedAt!: Date | null;
+
   @Column({ name: 'idempotency_key', type: 'varchar', length: 200, nullable: true })
   idempotencyKey!: string | null;
 

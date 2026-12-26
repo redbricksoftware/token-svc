@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
@@ -24,6 +25,7 @@ import type {
   PageResultDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
+import type { RequestWithApiAuth } from '../../auth/guards/auth-context.helper.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import {
   CreateOrgFeeScheduleDto,
@@ -81,8 +83,10 @@ export class AdminOrgMetersController {
     @Param('orgId', new ParseUUIDPipe()) orgId: string,
     @Param('eventId', new ParseUUIDPipe()) eventId: string,
     @Body() dto: VoidMeterEventDto,
+    @Req() req?: RequestWithApiAuth,
   ): Promise<MeterEventRowDTO> {
-    return toMeterEventRowDTO(await this.events.voidEvent(orgId, eventId, dto.reason));
+    const actorId = req?.apiKeyId ?? req?.apiKey?.id ?? null;
+    return toMeterEventRowDTO(await this.events.voidEvent(orgId, eventId, dto.reason, actorId));
   }
 
   @Get('rating-summary')

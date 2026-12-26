@@ -36,4 +36,5 @@ export class TriggerBillingSubmissionDto implements TriggerBillingSubmissionDTO 
   @ApiProperty() @IsUUID() orgId!: string;
   @ApiProperty() @IsDateString() from!: string;
   @ApiProperty() @IsDateString() to!: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) idempotencyKey?: string;
 }

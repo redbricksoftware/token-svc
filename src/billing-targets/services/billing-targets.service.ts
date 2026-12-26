@@ -204,30 +204,50 @@ export class BillingTargetsService {
     };
   }
 
-  async submit(targetId: string, dto: TriggerBillingSubmissionDTO): Promise<BillingSubmission> {
+  async submit(
+    targetId: string,
+    dto: TriggerBillingSubmissionDTO & { idempotencyKey?: string },
+  ): Promise<BillingSubmission> {
     const target = await this.getTargetById(targetId);
     const from = new Date(dto.from);
     const to = new Date(dto.to);
-    let submission = await this.submissionsRepo.findOneBy({
-      targetId: target.id,
-      orgId: dto.orgId,
-      periodStart: from,
-      periodEnd: to,
-    });
+    const callerKey = dto.idempotencyKey?.trim() || undefined;
+    let submission: BillingSubmission | null = null;
+    if (callerKey) {
+      submission = await this.submissionsRepo.findOneBy({
+        targetId: target.id,
+        idempotencyKey: callerKey,
+      });
+      if (submission && submission.status === BillingSubmissionStatusENUM.SUBMITTED) {
+        return submission;
+      }
+    }
+    if (!submission) {
+      submission = await this.submissionsRepo.findOneBy({
+        targetId: target.id,
+        orgId: dto.orgId,
+        periodStart: from,
+        periodEnd: to,
+      });
+    }
     if (!submission) {
       submission = this.submissionsRepo.create({
         targetId: target.id,
         orgId: dto.orgId,
         periodStart: from,
         periodEnd: to,
+        idempotencyKey: callerKey ?? null,
         status: BillingSubmissionStatusENUM.PENDING,
         attempts: 0,
         totalCents: 0n,
         lineCount: 0,
       });
+    } else if (callerKey && !submission.idempotencyKey) {
+      submission.idempotencyKey = callerKey;
     }
     submission.attempts += 1;
-    const idempotencyKey = `sub:${target.id}:${dto.orgId}:${from.toISOString()}:${to.toISOString()}`;
+    const idempotencyKey =
+      callerKey ?? `sub:${target.id}:${dto.orgId}:${from.toISOString()}:${to.toISOString()}`;
 
     try {
       const { summary, result } = await this.runAdapter(target, dto.orgId, from, to, idempotencyKey, false);

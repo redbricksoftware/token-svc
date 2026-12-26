@@ -1,4 +1,4 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { McpContext } from '@nestjs/mcp';
 import type { MeterAggregationService } from '../../meters/services/meter-aggregation.service.js';
 import type { MeterAnalyticsService } from '../../meters/services/meter-analytics.service.js';
@@ -128,6 +128,27 @@ describe('McpPlansFeaturesTools', () => {
 
     await tools.assignOrgPlan({ orgId: ORG_ID, planId: PLAN_ID, applyDefaults: false });
     expect(plans.assignPlanToOrg).toHaveBeenCalledWith(ORG_ID, { planId: PLAN_ID, applyDefaults: false });
+
+    const operatorCtx = {
+      request: { mcpPrincipal: { actorId: 'op-1', scopes: new Set(['token:admin:read', 'token:admin:write']) } },
+    } as unknown as McpContext;
+    await expect(tools.assignOrgPlan({ orgId: ORG_ID, planId: PLAN_ID }, operatorCtx)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(
+      tools.assignOrgPlan({ orgId: ORG_ID, planId: PLAN_ID, applyDefaults: false }, operatorCtx),
+    ).resolves.toBeDefined();
+
+    const billingCtx = {
+      request: {
+        mcpPrincipal: {
+          actorId: 'bill-1',
+          scopes: new Set(['token:admin:read', 'token:admin:write', 'token:billing:admin']),
+        },
+      },
+    } as unknown as McpContext;
+    await expect(tools.assignOrgPlan({ orgId: ORG_ID, planId: PLAN_ID }, billingCtx)).resolves.toBeDefined();
+
     await expect(tools.unassignOrgPlan({ orgId: ORG_ID })).resolves.toEqual({ unassigned: true, orgId: ORG_ID });
     await expect(tools.getOrgEntitlements({ orgId: ORG_ID })).resolves.toMatchObject({ orgId: ORG_ID });
   });

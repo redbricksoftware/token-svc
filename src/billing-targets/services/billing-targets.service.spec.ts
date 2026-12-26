@@ -100,6 +100,55 @@ describe('BillingTargetsService', () => {
     expect(sub.attempts).toBe(1);
   });
 
+  it('replays an already SUBMITTED record immediately when caller idempotencyKey matches', async () => {
+    const target: BillingTarget = {
+      id: 't1',
+      orgId: 'o1',
+      name: 'Monthly CSV',
+      type: BillingTargetTypeENUM.CSV_TEMPLATE,
+      cadence: BillingTargetCadenceENUM.MONTHLY,
+      isActive: true,
+      config: { type: 'CSV_TEMPLATE', columns: [{ header: 'SKU', source: 'sku' }] },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const existing = {
+      id: 'sub-existing',
+      targetId: 't1',
+      orgId: 'o1',
+      idempotencyKey: 'idem-123',
+      status: BillingSubmissionStatusENUM.SUBMITTED,
+      attempts: 1,
+    } as BillingSubmission;
+    const targetsRepo = { findOneBy: jest.fn().mockResolvedValue(target) };
+    const submissionsRepo = {
+      findOneBy: jest.fn().mockResolvedValueOnce(existing),
+      create: jest.fn(),
+      save: jest.fn(),
+    };
+    const agg = { buildOrgPeriodSummary: jest.fn() };
+    const mapper = new TemplateMapperService();
+    const svc = new BillingTargetsService(
+      targetsRepo as unknown as Repository<BillingTarget>,
+      submissionsRepo as unknown as Repository<BillingSubmission>,
+      agg as unknown as MeterAggregationService,
+      new CsvTemplateAdapter(mapper),
+      new HttpMappedAdapter(mapper),
+      new StripeSubmissionAdapter(),
+    );
+
+    const replayed = await svc.submit('t1', {
+      orgId: 'o1',
+      from: '2026-06-01T00:00:00.000Z',
+      to: '2026-07-01T00:00:00.000Z',
+      idempotencyKey: 'idem-123',
+    });
+    expect(replayed).toBe(existing);
+    expect(submissionsRepo.findOneBy).toHaveBeenCalledWith({ targetId: 't1', idempotencyKey: 'idem-123' });
+    expect(agg.buildOrgPeriodSummary).not.toHaveBeenCalled();
+    expect(submissionsRepo.save).not.toHaveBeenCalled();
+  });
+
   it('rejects mismatched config.type on createTarget and updateTarget', async () => {
     const existing: BillingTarget = {
       id: 't-http',

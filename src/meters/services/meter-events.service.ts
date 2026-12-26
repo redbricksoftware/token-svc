@@ -281,7 +281,12 @@ export class MeterEventsService {
     return { items, nextCursor };
   }
 
-  async voidEvent(orgId: string, eventId: string, reason: string): Promise<MeterEvent> {
+  async voidEvent(
+    orgId: string,
+    eventId: string,
+    reason: string,
+    actorId?: string | null,
+  ): Promise<MeterEvent> {
     const row = await this.eventsRepo.findOne({
       where: { id: eventId, orgId },
       relations: { meter: true },
@@ -289,6 +294,8 @@ export class MeterEventsService {
     if (!row) throw new NotFoundException(`meter event ${eventId} not found`);
     row.billable = false;
     row.waivedReason = reason.trim().slice(0, 32) || 'VOIDED';
+    row.voidedBy = actorId ?? null;
+    row.voidedAt = new Date();
     return this.eventsRepo.save(row);
   }
 }

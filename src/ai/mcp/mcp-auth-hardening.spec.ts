@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import type { ApiKeyService } from '../../auth/services/api-key.service.js';
 import { McpAuthService } from './mcp-auth.service.js';
+import { TOOL_SCOPE_REGISTRY } from './mcp-auth.types.js';
 
 describe('McpAuthService hardening', () => {
   const origMode = process.env.MCP_AUTH_MODE;
@@ -73,5 +74,16 @@ describe('McpAuthService hardening', () => {
     });
     expect(principal).not.toBeNull();
     expect([...principal!.scopes]).toEqual(['token:org:read']);
+  });
+
+  it('requires token:billing:admin for credit policy, org webhook, and billing target mutations', () => {
+    for (const tool of [
+      'token_svc_update_credit_policy',
+      'token_svc_update_org_webhooks',
+      'token_svc_create_billing_target',
+      'token_svc_update_billing_target',
+    ]) {
+      expect(TOOL_SCOPE_REGISTRY.get(tool)).toEqual(['token:billing:admin']);
+    }
   });
 });
