@@ -200,6 +200,20 @@ export const TOOL_SCOPE_REGISTRY: ReadonlyMap<string, readonly TokenMcpScope[]> 
   ['token_svc_replay_billing_submission', ['token:billing:admin']],
   ['token_svc_list_billing_exports', ['token:admin:read']],
   ['token_svc_trigger_billing_export', ['token:billing:admin']],
+
+  // MCP Configuration Studio & Drafts tools (7 model-visible + 5 app-only = 12)
+  ['token_svc_open_config_studio', ['token:admin:read']],
+  ['token_svc_stage_setup_draft', ['token:admin:write']],
+  ['token_svc_stage_org_deal_draft', ['token:admin:write']],
+  ['token_svc_list_config_drafts', ['token:admin:read']],
+  ['token_svc_get_config_draft', ['token:admin:read']],
+  ['token_svc_discard_config_draft', ['token:admin:write']],
+  ['token_svc_apply_config_draft', ['token:billing:admin']],
+  ['token_svc_app_load_draft', ['token:admin:read']],
+  ['token_svc_app_simulate_config_draft', ['token:admin:read']],
+  ['token_svc_app_update_config_draft', ['token:admin:write']],
+  ['token_svc_app_apply_config_draft', ['token:billing:admin']],
+  ['token_svc_app_discard_config_draft', ['token:admin:write']],
 ]);
 
 export function isPrincipalAuthorizedForScopes(

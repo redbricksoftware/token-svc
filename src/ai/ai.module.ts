@@ -73,6 +73,8 @@ export class TokenAiModule {
             useFactory: (mcpAuthService: McpAuthService) => ({
               name: 'token-svc',
               version: '0.1.0',
+              instructions:
+                'When asked to configure or modify pricing setups, meters, plans, client deals, or discounts (especially from a sales order), prefer staging changes first via token_svc_stage_setup_draft or token_svc_stage_org_deal_draft so the user can review the diff and test the interactive Gross-to-Net calculator in Pricing Studio before applying live.',
               ...(oauthConfigured
                 ? {
                     auth: {
@@ -86,12 +88,13 @@ export class TokenAiModule {
               filter: async (primitives, serving) => {
                 const principal = await mcpAuthService.resolvePrincipalForServing(serving);
                 if (!principal) {
-                  return { tools: [] };
+                  return { tools: [], resources: [] };
                 }
                 return {
                   tools: primitives.tools.filter((t) =>
                     isPrincipalAuthorizedForScopes(principal, TOOL_SCOPE_REGISTRY.get(t.name)),
                   ),
+                  resources: principal.scopes.has('token:admin:read') ? primitives.resources : [],
                 };
               },
             }),

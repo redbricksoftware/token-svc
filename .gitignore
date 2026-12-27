@@ -7,3 +7,4 @@ coverage
 *.tsbuildinfo
 .DS_Store
 test/int/.containers.json
+mcp-app/node_modules

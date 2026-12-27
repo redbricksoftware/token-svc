@@ -32,13 +32,18 @@ import { OrganizationsService } from '../../organizations/services/organizations
 import { FeatureDefinitionsService } from '../../plans/services/feature-definitions.service.js';
 import { PlansService } from '../../plans/services/plans.service.js';
 import { IntegrityCheckService } from '../../recon/services/integrity-check.service.js';
+import { ConfigDraftSimulatorService } from '../../config-drafts/services/config-draft-simulator.service.js';
+import { ConfigDraftsService } from '../../config-drafts/services/config-drafts.service.js';
+import { ConfigDraftKindENUM, ConfigDraftStatusENUM } from '../../config-drafts/dto/config-drafts.dto.js';
 import { CrossOrgCostSummaryService } from '../../usage/services/cross-org-cost-summary.service.js';
 import { UsageAggregationService } from '../../usage/services/usage-aggregation.service.js';
 import { AiProposalService } from '../services/ai-proposal.service.js';
 import { AiToolAuditInterceptor } from '../interceptors/ai-tool-audit.interceptor.js';
+import { CONFIG_STUDIO_RESOURCE_URI, McpConfigStudioResource } from '../mcp-app/mcp-config-studio.resource.js';
 import { AdminAiTools } from '../tools/admin-ai.tools.js';
 import { AdminMetersBillingAiTools } from '../tools/admin-meters-billing-ai.tools.js';
 import { McpCatalogCreditTools } from '../tools/mcp-catalog-credit.tools.js';
+import { McpConfigStudioTools } from '../tools/mcp-config-studio.tools.js';
 import { McpMetersBillingTools } from '../tools/mcp-meters-billing.tools.js';
 import { McpOrgsOpsTools } from '../tools/mcp-orgs-ops.tools.js';
 import { McpPlansFeaturesTools } from '../tools/mcp-plans-features.tools.js';
@@ -323,6 +328,102 @@ function makeMockServices() {
     estimator: { estimate: jest.fn() },
     integrity: { run: jest.fn() },
     proposals: { createProposal: jest.fn(), registerExternalHandlers: jest.fn() },
+    configDrafts: {
+      listDrafts: jest.fn().mockResolvedValue([]),
+      getDraftById: jest.fn().mockResolvedValue({
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        kind: ConfigDraftKindENUM.ORG_DEAL,
+        status: ConfigDraftStatusENUM.DRAFT,
+        title: 'Acme SO-1',
+        description: null,
+        sourceSummary: 'SO-1',
+        orgId: ORG_ID,
+        payload: {},
+        appliedSummary: null,
+        createdBy: 'k-bill-admin',
+        updatedBy: 'k-bill-admin',
+        appliedBy: null,
+        appliedAt: null,
+        discardedAt: null,
+        revision: 1,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      createDraft: jest.fn().mockResolvedValue({
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        kind: ConfigDraftKindENUM.ORG_DEAL,
+        status: ConfigDraftStatusENUM.DRAFT,
+        title: 'Acme SO-1',
+        description: null,
+        sourceSummary: 'SO-1',
+        orgId: ORG_ID,
+        payload: {},
+        appliedSummary: null,
+        createdBy: 'k-bill-admin',
+        updatedBy: 'k-bill-admin',
+        appliedBy: null,
+        appliedAt: null,
+        discardedAt: null,
+        revision: 1,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      updateDraft: jest.fn(),
+      computeDiff: jest.fn().mockResolvedValue({
+        draftId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        revision: 1,
+        items: [],
+        warnings: [],
+        counts: { create: 0, update: 0, attach: 0, unchanged: 0 },
+      }),
+      discardDraft: jest.fn(),
+      applyDraft: jest.fn().mockResolvedValue({
+        dryRun: false,
+        draft: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: ConfigDraftStatusENUM.APPLIED },
+        appliedSummary: { orgId: ORG_ID },
+      }),
+    },
+    configDraftSim: {
+      simulate: jest.fn().mockResolvedValue({
+        draftId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        currency: 'USD',
+        creditPegMicroCents: null,
+        period: 'MONTHLY',
+        meterQuantities: {},
+        aiCredits: '0',
+        aiOverageCredits: '0',
+        totals: {
+          monthlyGrossCents: '10000',
+          monthlyGrossUsd: '$100.00',
+          monthlyDiscountCents: '0',
+          monthlyDiscountUsd: '$0.00',
+          monthlyNetCents: '10000',
+          monthlyNetUsd: '$100.00',
+          quarterlyGrossCents: '30000',
+          quarterlyGrossUsd: '$300.00',
+          quarterlyDiscountCents: '0',
+          quarterlyDiscountUsd: '$0.00',
+          quarterlyNetCents: '30000',
+          quarterlyNetUsd: '$300.00',
+          annualGrossCents: '120000',
+          annualGrossUsd: '$1200.00',
+          annualDiscountCents: '0',
+          annualDiscountUsd: '$0.00',
+          annualNetCents: '120000',
+          annualNetUsd: '$1200.00',
+          oneTimeGrossCents: '0',
+          oneTimeGrossUsd: '$0.00',
+          oneTimeDiscountCents: '0',
+          oneTimeDiscountUsd: '$0.00',
+          oneTimeNetCents: '0',
+          oneTimeNetUsd: '$0.00',
+        },
+        lines: [],
+        discountBreakdown: [],
+        boundaryScenarios: [],
+        warnings: [],
+      }),
+    },
   };
 }
 
@@ -367,11 +468,12 @@ function buildTestingModule(
             },
             filter: async (primitives, serving) => {
               const principal = await authService.resolvePrincipalForServing(serving);
-              if (!principal) return { tools: [] };
+              if (!principal) return { tools: [], resources: [] };
               return {
                 tools: primitives.tools.filter((t) =>
                   isPrincipalAuthorizedForScopes(principal, TOOL_SCOPE_REGISTRY.get(t.name)),
                 ),
+                resources: principal.scopes.has('token:admin:read') ? primitives.resources : [],
               };
             },
           };
@@ -386,11 +488,12 @@ function buildTestingModule(
           version: '0.1.0',
           filter: async (primitives, serving) => {
             const principal = await authService.resolvePrincipalForServing(serving);
-            if (!principal) return { tools: [] };
+            if (!principal) return { tools: [], resources: [] };
             return {
               tools: primitives.tools.filter((t) =>
                 isPrincipalAuthorizedForScopes(principal, TOOL_SCOPE_REGISTRY.get(t.name)),
               ),
+              resources: principal.scopes.has('token:admin:read') ? primitives.resources : [],
             };
           },
         }),
@@ -427,6 +530,8 @@ function buildTestingModule(
       { provide: CreditEstimateService, useValue: mocks.estimator },
       { provide: IntegrityCheckService, useValue: mocks.integrity },
       { provide: AiProposalService, useValue: mocks.proposals },
+      { provide: ConfigDraftsService, useValue: mocks.configDrafts },
+      { provide: ConfigDraftSimulatorService, useValue: mocks.configDraftSim },
       OrgAiTools,
       OrgMetersAiTools,
       AdminAiTools,
@@ -435,6 +540,8 @@ function buildTestingModule(
       McpOrgsOpsTools,
       McpPlansFeaturesTools,
       McpMetersBillingTools,
+      McpConfigStudioResource,
+      McpConfigStudioTools,
     ],
   }).compile();
 }
@@ -491,7 +598,7 @@ describe('MCP Auth, RBAC, Audit & End-to-End Platform Config', () => {
     const registry = moduleRef.get(McpRegistry);
 
     const registered = registry.tools.map((t) => t.name);
-    expect(registered.length).toBe(130);
+    expect(registered.length).toBe(142);
     const missing = registered.filter((name) => !TOOL_SCOPE_REGISTRY.has(name));
     expect(missing).toEqual([]);
 
@@ -796,6 +903,60 @@ describe('MCP Auth, RBAC, Audit & End-to-End Platform Config', () => {
     expect(JSON.stringify(auditLogs)).not.toContain('tok_admin_super');
 
     await client.close();
+    await app.close();
+  });
+
+  it('serves Pricing Studio MCP App resource to admin callers and hides it from org callers', async () => {
+    process.env.MCP_AUTH_MODE = 'standalone';
+    const mocks = makeMockServices();
+    mocks.apiKeys.verify.mockImplementation(async (tok: string) => {
+      if (tok === 'tok_admin_studio') {
+        return { id: 'k-bill-admin', scope: 'admin', orgId: null, mcpRole: 'billing_admin', mcpScopes: null };
+      }
+      if (tok === 'tok_live_org_studio') {
+        return { id: 'k-org-1', scope: 'org', orgId: ORG_ID, mcpRole: 'org_viewer', mcpScopes: null };
+      }
+      return null;
+    });
+
+    const moduleRef = await buildTestingModule(mocks);
+    const app = await moduleRef.createNestApplication().init();
+
+    const orgClient = await connectMcpClient(app, { token: 'tok_live_org_studio' });
+    await expect(orgClient.listResources()).rejects.toThrow(/Method not found|-32601/);
+    await orgClient.close();
+
+    const adminClient = await connectMcpClient(app, { token: 'tok_admin_studio' });
+    const adminRes = await adminClient.listResources();
+    expect(adminRes.resources.some((r) => r.uri === CONFIG_STUDIO_RESOURCE_URI)).toBe(true);
+
+    const read = await adminClient.readResource({ uri: CONFIG_STUDIO_RESOURCE_URI });
+    const first = read.contents[0] as { uri: string; mimeType?: string; text?: string };
+    expect(first.mimeType).toBe('text/html;profile=mcp-app');
+    expect(first.text).toContain('Token Service Pricing Studio');
+
+    const staged = await adminClient.callTool({
+      name: 'token_svc_stage_org_deal_draft',
+      arguments: { title: 'Acme SO-1', orgId: ORG_ID, sourceSummary: 'SO-1' },
+    });
+    expect(staged.isError).toBeFalsy();
+    const sc = (staged as { structuredContent?: { activeDraft?: { id: string } } }).structuredContent;
+    expect(sc?.activeDraft?.id).toBe('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+
+    const sim = await adminClient.callTool({
+      name: 'token_svc_app_simulate_config_draft',
+      arguments: { draftId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', meterQuantities: { seats: '10' } },
+    });
+    expect(sim.isError).toBeFalsy();
+
+    const applied = await adminClient.callTool({
+      name: 'token_svc_app_apply_config_draft',
+      arguments: { draftId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+    });
+    expect(applied.isError).toBeFalsy();
+    expect(mocks.configDrafts.applyDraft).toHaveBeenCalledTimes(1);
+
+    await adminClient.close();
     await app.close();
   });
 });

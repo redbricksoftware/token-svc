@@ -24,6 +24,7 @@ import { BillingTargetsModule } from './billing-targets/billing-targets.module.j
 import { MetersModule } from './meters/meters.module.js';
 import { DiscountsModule } from './discounts/discounts.module.js';
 import { PlansModule } from './plans/plans.module.js';
+import { ConfigDraftsModule } from './config-drafts/config-drafts.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { ReconModule } from './recon/recon.module.js';
 import { BullConnection, BullConnectionModule } from './shared/bull-connection.js';
@@ -35,6 +36,8 @@ import { AdminMetersBillingAiTools } from './ai/tools/admin-meters-billing-ai.to
 import { McpMetersBillingTools } from './ai/tools/mcp-meters-billing.tools.js';
 import { McpPlansFeaturesTools } from './ai/tools/mcp-plans-features.tools.js';
 import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
+import { McpConfigStudioResource } from './ai/mcp-app/mcp-config-studio.resource.js';
+import { McpConfigStudioTools } from './ai/tools/mcp-config-studio.tools.js';
 
 @Module({
   imports: [
@@ -86,6 +89,7 @@ import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
     MetersModule,
     DiscountsModule,
     PlansModule,
+    ConfigDraftsModule,
     BillingTargetsModule,
     TokenAiModule.register(
       { includeMeterTools: true, includeBillingTargetTools: true },
@@ -95,6 +99,7 @@ import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
         MetersModule,
         BillingTargetsModule,
         BillingExportModule,
+        ConfigDraftsModule,
         TypeOrmModule.forFeature([BillingExportRun]),
       ],
       [
@@ -102,6 +107,8 @@ import { OrgMetersAiTools } from './ai/tools/org-meters-ai.tools.js';
         AdminMetersBillingAiTools,
         McpPlansFeaturesTools,
         McpMetersBillingTools,
+        McpConfigStudioResource,
+        McpConfigStudioTools,
       ],
     ),
     JobsModule,

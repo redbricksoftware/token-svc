@@ -24,7 +24,8 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "nest build",
+    "build:mcp-app": "npm --prefix mcp-app run build",
+    "build": "npm run build:mcp-app && nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "NODE_OPTIONS=\"--import ./dist/instrument.js\" nest start --watch",

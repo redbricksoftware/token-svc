@@ -13,6 +13,7 @@ import { OrgHierarchyAndErpBilling1700000000011 } from './1700000000011-org-hier
 import { ScopedKeysAndTenantCrypto1700000000012 } from './1700000000012-scoped-keys-and-tenant-crypto.js';
 import { RowLevelSecurity1700000000013 } from './1700000000013-row-level-security.js';
 import { DiscountsAndFeatureTags1700000000014 } from './1700000000014-discounts-and-feature-tags.js';
+import { ConfigDrafts1700000000015 } from './1700000000015-config-drafts.js';
 
 export const MIGRATIONS = [
   InitialSchema1700000000000,
@@ -30,4 +31,5 @@ export const MIGRATIONS = [
   ScopedKeysAndTenantCrypto1700000000012,
   RowLevelSecurity1700000000013,
   DiscountsAndFeatureTags1700000000014,
+  ConfigDrafts1700000000015,
 ];
