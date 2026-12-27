@@ -5,13 +5,21 @@ import {
   ChargeCadenceENUM,
   ChargeKindENUM,
   CreditBillingPeriodENUM,
+  DiscountCompoundModeENUM,
+  DiscountCreditImpactENUM,
+  DiscountDurationTypeENUM,
   DiscountScopeTypeENUM,
+  DiscountStackingModeENUM,
   DiscountTypeENUM,
   MeterCapWindowENUM,
   OrgDiscountStatusENUM,
 } from '@redbricksoftware/token-svc-sdk/types';
 import { z } from 'zod';
-import { toDiscountTemplateDTO, toOrgDiscountDTO } from '../../discounts/dto/discounts.dto.js';
+import {
+  toDiscountTemplateDTO,
+  toOrgDiscountApplicationDTO,
+  toOrgDiscountDTO,
+} from '../../discounts/dto/discounts.dto.js';
 import { DiscountsService } from '../../discounts/services/discounts.service.js';
 import { MeterAggregationService } from '../../meters/services/meter-aggregation.service.js';
 import { MeterAnalyticsService } from '../../meters/services/meter-analytics.service.js';
@@ -81,6 +89,7 @@ const PlanFeeDefaultSchema = z.object({
   name: z.string().min(1).max(200),
   amountCents: z.string().regex(/^\d+$/),
   currency: z.string().max(8).optional(),
+  featureKey: z.string().max(64).nullable().optional(),
 });
 
 const PlanMeterCapDefaultSchema = z.object({
@@ -116,16 +125,6 @@ const UpdatePlanSchema = z.object({
   entitlements: z.record(z.string(), EntitlementValueSchema).optional(),
 });
 
-const AssignOrgPlanSchema = z.object({
-  orgId: z.string().uuid(),
-  planId: z.string().uuid().optional(),
-  planSlug: z.string().max(64).optional(),
-  effectiveFrom: z.string().optional(),
-  applyDefaults: z.boolean().optional(),
-  entitlementOverrides: z.record(z.string(), EntitlementValueSchema).optional(),
-  dryRun: z.boolean().optional(),
-});
-
 const OrgMeterUsageSummarySchema = z.object({
   from: z.string().describe('ISO-8601 period start (inclusive)'),
   to: z.string().describe('ISO-8601 period end (exclusive)'),
@@ -139,9 +138,27 @@ const OrgMeterUsageBreakdownSchema = z.object({
   groupBy: z.string().optional(),
 });
 
+const OrgListDiscountsSchema = z.object({
+  status: z.nativeEnum(OrgDiscountStatusENUM).optional(),
+});
+
 const ListDiscountsSchema = z.object({
   isActive: z.boolean().optional(),
 });
+
+const DiscountRuleExtraFields = {
+  currency: z.string().max(8).optional(),
+  maxDiscountCentsPerPeriod: z.string().regex(/^\d+$/).nullable().optional(),
+  maxTotalDiscountCents: z.string().regex(/^\d+$/).nullable().optional(),
+  minSubtotalCents: z.string().regex(/^\d+$/).nullable().optional(),
+  stackingMode: z.nativeEnum(DiscountStackingModeENUM).optional(),
+  compoundMode: z.nativeEnum(DiscountCompoundModeENUM).optional(),
+  applyOrder: z.number().int().min(0).max(1000).optional(),
+  appliesToCustomRates: z.boolean().optional(),
+  creditImpact: z.nativeEnum(DiscountCreditImpactENUM).optional(),
+  durationType: z.nativeEnum(DiscountDurationTypeENUM).optional(),
+  durationPeriods: z.number().int().min(1).max(1200).nullable().optional(),
+};
 
 const CreateDiscountSchema = z.object({
   code: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_:-]{1,63}$/),
@@ -154,7 +171,32 @@ const CreateDiscountSchema = z.object({
   overrideUnitPriceMicroCents: z.string().regex(/^\d+$/).nullable().optional(),
   scopeType: z.nativeEnum(DiscountScopeTypeENUM),
   scopeTargets: z.record(z.string(), z.unknown()).optional(),
-  keepOnPlanChange: z.boolean().optional(),
+  eligiblePlanSlugs: z.array(z.string()).nullable().optional(),
+  isActive: z.boolean().optional(),
+  ...DiscountRuleExtraFields,
+});
+
+const UpdateDiscountSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(160).optional(),
+  description: z.string().nullable().optional(),
+  percentBps: z.number().int().min(1).max(10000).nullable().optional(),
+  amountCents: z.string().regex(/^\d+$/).nullable().optional(),
+  bonusQuantityMicro: z.string().regex(/^\d+$/).nullable().optional(),
+  overrideUnitPriceMicroCents: z.string().regex(/^\d+$/).nullable().optional(),
+  scopeTargets: z.record(z.string(), z.unknown()).optional(),
+  eligiblePlanSlugs: z.array(z.string()).nullable().optional(),
+  isActive: z.boolean().optional(),
+  maxDiscountCentsPerPeriod: z.string().regex(/^\d+$/).nullable().optional(),
+  maxTotalDiscountCents: z.string().regex(/^\d+$/).nullable().optional(),
+  minSubtotalCents: z.string().regex(/^\d+$/).nullable().optional(),
+  stackingMode: z.nativeEnum(DiscountStackingModeENUM).optional(),
+  compoundMode: z.nativeEnum(DiscountCompoundModeENUM).optional(),
+  applyOrder: z.number().int().min(0).max(1000).optional(),
+  appliesToCustomRates: z.boolean().optional(),
+  creditImpact: z.nativeEnum(DiscountCreditImpactENUM).optional(),
+  durationType: z.nativeEnum(DiscountDurationTypeENUM).optional(),
+  durationPeriods: z.number().int().min(1).max(1200).nullable().optional(),
 });
 
 const ListOrgDiscountsSchema = z.object({
@@ -162,18 +204,44 @@ const ListOrgDiscountsSchema = z.object({
   status: z.nativeEnum(OrgDiscountStatusENUM).optional(),
 });
 
-const AssignOrgDiscountSchema = z.object({
-  orgId: z.string().uuid(),
+const AssignOrgDiscountInputSchema = z.object({
   templateId: z.string().uuid().optional(),
   templateCode: z.string().max(64).optional(),
+  code: z.string().max(64).nullable().optional(),
   name: z.string().min(1).max(160).optional(),
+  description: z.string().nullable().optional(),
   discountType: z.nativeEnum(DiscountTypeENUM).optional(),
   percentBps: z.number().int().min(1).max(10000).nullable().optional(),
   amountCents: z.string().regex(/^\d+$/).nullable().optional(),
+  bonusQuantityMicro: z.string().regex(/^\d+$/).nullable().optional(),
+  overrideUnitPriceMicroCents: z.string().regex(/^\d+$/).nullable().optional(),
   scopeType: z.nativeEnum(DiscountScopeTypeENUM).optional(),
   scopeTargets: z.record(z.string(), z.unknown()).optional(),
   keepOnPlanChange: z.boolean().optional(),
+  effectiveFrom: z.string().optional(),
+  effectiveTo: z.string().nullable().optional(),
   reason: z.string().max(500).nullable().optional(),
+  externalRef: z.string().max(128).nullable().optional(),
+  ...DiscountRuleExtraFields,
+});
+
+const AssignOrgDiscountSchema = AssignOrgDiscountInputSchema.extend({
+  orgId: z.string().uuid(),
+});
+
+const UpdateOrgDiscountSchema = z.object({
+  orgId: z.string().uuid(),
+  discountId: z.string().uuid(),
+  name: z.string().min(1).max(160).optional(),
+  description: z.string().nullable().optional(),
+  status: z.enum([OrgDiscountStatusENUM.ACTIVE, OrgDiscountStatusENUM.PAUSED]).optional(),
+  effectiveTo: z.string().nullable().optional(),
+  durationPeriods: z.number().int().min(1).max(1200).nullable().optional(),
+  maxDiscountCentsPerPeriod: z.string().regex(/^\d+$/).nullable().optional(),
+  maxTotalDiscountCents: z.string().regex(/^\d+$/).nullable().optional(),
+  keepOnPlanChange: z.boolean().optional(),
+  reason: z.string().max(500).nullable().optional(),
+  externalRef: z.string().max(128).nullable().optional(),
 });
 
 const RevokeOrgDiscountSchema = z.object({
@@ -186,7 +254,19 @@ const PreviewOrgDiscountsSchema = z.object({
   orgId: z.string().uuid(),
   from: z.string(),
   to: z.string(),
-  candidateDiscounts: z.array(AssignOrgDiscountSchema.omit({ orgId: true })).optional(),
+  candidateDiscounts: z.array(AssignOrgDiscountInputSchema).optional(),
+});
+
+const AssignOrgPlanSchema = z.object({
+  orgId: z.string().uuid(),
+  planId: z.string().uuid().optional(),
+  planSlug: z.string().max(64).optional(),
+  effectiveFrom: z.string().optional(),
+  applyDefaults: z.boolean().optional(),
+  entitlementOverrides: z.record(z.string(), EntitlementValueSchema).optional(),
+  discounts: z.array(AssignOrgDiscountInputSchema).max(50).optional(),
+  preserveExistingDiscounts: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
 });
 
 @Injectable()
@@ -420,6 +500,26 @@ export class McpPlansFeaturesTools {
     return this.meterAnalytics.getMeterBreakdown(orgId, input);
   }
 
+  @McpScopes('token:org:read')
+  @Tool({
+    name: 'org_list_discounts',
+    description: 'List active or historical discounts assigned to the authenticated organization.',
+    inputSchema: OrgListDiscountsSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async orgListDiscounts(input: z.infer<typeof OrgListDiscountsSchema>, ctx: McpContext) {
+    if (!this.discounts) throw new BadRequestException('Discounts module is not enabled');
+    const orgId = pinnedOrgId(ctx);
+    const [rows, lifetime] = await Promise.all([
+      this.discounts.listOrgDiscounts(orgId, { status: input.status }),
+      this.discounts.getLifetimeAppliedByDiscountId(orgId),
+    ]);
+    return {
+      items: rows.map((r) => toOrgDiscountDTO(r, lifetime.get(r.id) ?? 0n)),
+      nextCursor: null,
+    };
+  }
+
   @McpScopes('token:admin:read')
   @Tool({
     name: 'token_svc_list_discounts',
@@ -431,6 +531,18 @@ export class McpPlansFeaturesTools {
     if (!this.discounts) throw new BadRequestException('Discounts module is not enabled');
     const items = await this.discounts.listTemplates({ isActive: input.isActive });
     return { items: items.map(toDiscountTemplateDTO), nextCursor: null };
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_discount',
+    description: 'Get a single reusable discount catalog template by ID.',
+    inputSchema: IdSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getDiscount(input: z.infer<typeof IdSchema>) {
+    if (!this.discounts) throw new BadRequestException('Discounts module is not enabled');
+    return toDiscountTemplateDTO(await this.discounts.getTemplateById(input.id));
   }
 
   @McpScopes('token:admin:write')
@@ -451,10 +563,49 @@ export class McpPlansFeaturesTools {
       amountCents: input.amountCents ?? null,
       bonusQuantityMicro: input.bonusQuantityMicro ?? null,
       overrideUnitPriceMicroCents: input.overrideUnitPriceMicroCents ?? null,
+      currency: input.currency,
       scopeType: input.scopeType,
       scopeTargets: input.scopeTargets,
+      maxDiscountCentsPerPeriod: input.maxDiscountCentsPerPeriod ?? null,
+      maxTotalDiscountCents: input.maxTotalDiscountCents ?? null,
+      minSubtotalCents: input.minSubtotalCents ?? null,
+      stackingMode: input.stackingMode,
+      compoundMode: input.compoundMode,
+      applyOrder: input.applyOrder,
+      appliesToCustomRates: input.appliesToCustomRates,
+      creditImpact: input.creditImpact,
+      durationType: input.durationType,
+      durationPeriods: input.durationPeriods ?? null,
+      eligiblePlanSlugs: input.eligiblePlanSlugs ?? null,
+      isActive: input.isActive,
     });
     return toDiscountTemplateDTO(created);
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_update_discount',
+    description: 'Update an existing reusable discount template.',
+    inputSchema: UpdateDiscountSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  })
+  async updateDiscount(input: z.infer<typeof UpdateDiscountSchema>) {
+    if (!this.discounts) throw new BadRequestException('Discounts module is not enabled');
+    const { id, ...dto } = input;
+    return toDiscountTemplateDTO(await this.discounts.updateTemplate(id, dto));
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_delete_discount',
+    description: 'Delete a reusable discount template (fails if active org discounts reference it).',
+    inputSchema: IdSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  })
+  async deleteDiscount(input: z.infer<typeof IdSchema>) {
+    if (!this.discounts) throw new BadRequestException('Discounts module is not enabled');
+    await this.discounts.deleteTemplate(input.id);
+    return { deleted: true, id: input.id };
   }
 
   @McpScopes('token:admin:read')
@@ -491,6 +642,19 @@ export class McpPlansFeaturesTools {
 
   @McpScopes('token:admin:write')
   @Tool({
+    name: 'token_svc_update_org_discount',
+    description: 'Update an assigned organization discount (status pause/resume, expiry, caps, metadata).',
+    inputSchema: UpdateOrgDiscountSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  })
+  async updateOrgDiscount(input: z.infer<typeof UpdateOrgDiscountSchema>) {
+    if (!this.discounts) throw new BadRequestException('Discounts module is not enabled');
+    const { orgId, discountId, ...dto } = input;
+    return toOrgDiscountDTO(await this.discounts.updateOrgDiscount(orgId, discountId, dto));
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
     name: 'token_svc_revoke_org_discount',
     description: 'Revoke an organization discount.',
     inputSchema: RevokeOrgDiscountSchema,
@@ -501,6 +665,19 @@ export class McpPlansFeaturesTools {
     return toOrgDiscountDTO(
       await this.discounts.revokeOrgDiscount(input.orgId, input.discountId, { reason: input.reason }),
     );
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_list_org_discount_applications',
+    description: 'List historical discount application ledger entries for an organization.',
+    inputSchema: OrgIdSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async listOrgDiscountApplications(input: z.infer<typeof OrgIdSchema>) {
+    if (!this.discounts) throw new BadRequestException('Discounts module is not enabled');
+    const rows = await this.discounts.listApplications(input.orgId);
+    return { items: rows.map(toOrgDiscountApplicationDTO), nextCursor: null };
   }
 
   @McpScopes('token:admin:read')

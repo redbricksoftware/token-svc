@@ -231,6 +231,6 @@ describe('DiscountRatingService', () => {
 
     const bonus = svc.formatBonusAppliedLine(makeRule({ discountType: DiscountTypeENUM.BONUS_UNITS }), 2_500_000n, 500n);
     expect(bonus.bonusQuantityDecimal).toBe('2.5');
-    expect(bonus.amountUsd).toBe('5.00');
+    expect(bonus.amountUsd).toBe('$5.00');
   });
 });

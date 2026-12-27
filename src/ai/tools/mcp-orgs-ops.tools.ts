@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional, UseGuards, UseInterceptors } from '@nestjs/common';
 import { Tool, type McpContext } from '@nestjs/mcp';
 import {
   BillingModeENUM,
   CreditBillingPeriodENUM,
   CreditGrantSourceENUM,
+  OrgBillingModeENUM,
+  OrgCreditPoolModeENUM,
   WebhookDeliveryStatusENUM,
   WebhookEventTypeENUM,
 } from '@redbricksoftware/token-svc-sdk/types';
@@ -21,12 +23,17 @@ import {
   type UpsertCreditPolicyInput,
 } from '../../credit-policy/services/credit-policy.service.js';
 import { PeriodCloseService } from '../../credit-policy/services/period-close.service.js';
+import { TenantCryptoService } from '../../crypto/tenant-crypto.service.js';
 import type { Organization } from '../../organizations/entities/organization.entity.js';
+import { OrgHierarchyService } from '../../organizations/services/org-hierarchy.service.js';
 import { OrganizationsService } from '../../organizations/services/organizations.service.js';
+import { CrossOrgCostSummaryService } from '../../usage/services/cross-org-cost-summary.service.js';
+import { UsageAggregationService } from '../../usage/services/usage-aggregation.service.js';
 import { AiToolAuditInterceptor } from '../interceptors/ai-tool-audit.interceptor.js';
 import { McpScopes, type McpRequestLike } from '../mcp/mcp-auth.types.js';
 import { markOneTimePlaintext } from '../mcp/mcp-output-sanitizer.js';
 import { McpScopeGuard } from '../mcp/mcp-scope.guard.js';
+import { AiSettingsService } from '../services/ai-settings.service.js';
 
 function actorIdFromCtx(ctx: McpContext): string {
   const req = ctx.request as McpRequestLike | undefined;
@@ -73,6 +80,12 @@ const CreateOrgSchema = z.object({
   billingExportDayOfMonth: z.number().int().min(1).max(28).optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   isActive: z.boolean().optional(),
+  parentOrgId: z.string().uuid().nullable().optional(),
+  billingMode: z.nativeEnum(OrgBillingModeENUM).optional(),
+  creditPoolMode: z.nativeEnum(OrgCreditPoolModeENUM).optional(),
+  erpEntityCode: z.string().max(128).nullable().optional(),
+  costCenterCode: z.string().max(128).nullable().optional(),
+  externalBillingId: z.string().max(128).nullable().optional(),
 });
 
 const UpdateOrgSchema = z.object({
@@ -81,6 +94,43 @@ const UpdateOrgSchema = z.object({
   emailRecipients: z.array(z.string().email().max(254)).max(20).optional(),
   billingExportDayOfMonth: z.number().int().min(1).max(28).optional(),
   isActive: z.boolean().optional(),
+  billingMode: z.nativeEnum(OrgBillingModeENUM).optional(),
+  creditPoolMode: z.nativeEnum(OrgCreditPoolModeENUM).optional(),
+  erpEntityCode: z.string().max(128).nullable().optional(),
+  costCenterCode: z.string().max(128).nullable().optional(),
+  externalBillingId: z.string().max(128).nullable().optional(),
+});
+
+const ReparentOrgSchema = z.object({
+  orgId: z.string().uuid(),
+  newParentOrgId: z.string().uuid().nullable(),
+  dryRun: z.boolean().optional(),
+});
+
+const RotateOrgKeySchema = z.object({
+  orgId: z.string().uuid(),
+  dryRun: z.boolean().optional(),
+});
+
+const CrossOrgCostSummarySchema = z.object({
+  asOf: z.string().optional().describe('ISO-8601 snapshot timestamp (defaults to now)'),
+  limit: z.number().int().min(1).max(500).optional(),
+  cursor: z.string().optional(),
+});
+
+const OrgUsageRollupsSchema = z.object({
+  orgId: z.string().uuid(),
+  from: z.string().describe('ISO-8601 start (inclusive)'),
+  to: z.string().describe('ISO-8601 end (exclusive)'),
+});
+
+const OrgUsageBreakdownSchema = z.object({
+  orgId: z.string().uuid(),
+  from: z.string().describe('ISO-8601 start (inclusive)'),
+  to: z.string().describe('ISO-8601 end (exclusive)'),
+  by: z.enum(['VENDOR', 'MODEL']),
+  includeDescendants: z.boolean().optional(),
+  groupBy: z.enum(['model', 'org', 'cost_center', 'erp_entity']).optional(),
 });
 
 const UpdateCreditPolicySchema = z.object({
@@ -176,6 +226,11 @@ export class McpOrgsOpsTools {
     private readonly grants: CreditGrantService,
     private readonly ledger: CreditLedgerService,
     private readonly webhooks: WebhookDeliveriesService,
+    @Optional() private readonly hierarchy?: OrgHierarchyService,
+    @Optional() private readonly tenantCrypto?: TenantCryptoService,
+    @Optional() private readonly usageAgg?: UsageAggregationService,
+    @Optional() private readonly crossOrgCost?: CrossOrgCostSummaryService,
+    @Optional() private readonly aiSettings?: AiSettingsService,
   ) {}
 
   @McpScopes('token:admin:read')
@@ -507,5 +562,152 @@ export class McpOrgsOpsTools {
       throw new BadRequestException('deliveryId is required');
     }
     return toWebhookDeliveryRowDTO(await this.webhooks.replay(input.orgId, input.deliveryId));
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_org_tree',
+    description: 'Get the nested organization hierarchy tree rooted at orgId.',
+    inputSchema: OrgIdSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getOrgTree(input: z.infer<typeof OrgIdSchema>) {
+    if (!this.hierarchy) throw new BadRequestException('Org hierarchy service is not enabled');
+    return this.hierarchy.getTree(input.orgId);
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_org_descendants',
+    description: 'List descendant organizations (including self) for orgId.',
+    inputSchema: OrgIdSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getOrgDescendants(input: z.infer<typeof OrgIdSchema>) {
+    if (!this.hierarchy) throw new BadRequestException('Org hierarchy service is not enabled');
+    const items = await this.hierarchy.listDescendants(input.orgId);
+    return { items, nextCursor: null };
+  }
+
+  @McpScopes('token:admin:write')
+  @Tool({
+    name: 'token_svc_reparent_org',
+    description: 'Move an organization under a new parent (or null to promote to root). Supports dryRun.',
+    inputSchema: ReparentOrgSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  })
+  async reparentOrg(input: z.infer<typeof ReparentOrgSchema>) {
+    if (!this.hierarchy) throw new BadRequestException('Org hierarchy service is not enabled');
+    if (input.dryRun) {
+      const [current, ancestors] = await Promise.all([
+        this.orgs.get(input.orgId),
+        this.hierarchy.getAncestors(input.orgId),
+      ]);
+      return {
+        dryRun: true,
+        orgId: input.orgId,
+        currentParentOrgId: current.parentOrgId ?? null,
+        proposedParentOrgId: input.newParentOrgId,
+        currentAncestors: ancestors,
+      };
+    }
+    return serializeOrganizationSafe(await this.hierarchy.reparent(input.orgId, input.newParentOrgId));
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_org_encryption_key',
+    description: 'Get metadata status for an organization tenant encryption key (never returns key material).',
+    inputSchema: OrgIdSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getOrgEncryptionKey(input: z.infer<typeof OrgIdSchema>) {
+    if (!this.tenantCrypto) throw new BadRequestException('Tenant crypto service is not enabled');
+    return this.tenantCrypto.getOrgKeyStatus(input.orgId);
+  }
+
+  @McpScopes('token:billing:admin')
+  @Tool({
+    name: 'token_svc_rotate_org_encryption_key',
+    description: 'Rotate (re-wrap) an organization tenant DEK under the active KEK (metadata only). Supports dryRun.',
+    inputSchema: RotateOrgKeySchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  })
+  async rotateOrgEncryptionKey(input: z.infer<typeof RotateOrgKeySchema>) {
+    if (!this.tenantCrypto) throw new BadRequestException('Tenant crypto service is not enabled');
+    if (input.dryRun) {
+      const current = await this.tenantCrypto.getOrgKeyStatus(input.orgId);
+      return {
+        dryRun: true,
+        orgId: input.orgId,
+        currentStatus: current,
+        proposedKeyVersion: current.keyVersion + 1,
+      };
+    }
+    return this.tenantCrypto.rotateOrgKey(input.orgId);
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_cross_org_cost_summary',
+    description: 'Get cross-organization 24h and 7d LLM spend snapshot (cursor-paginated).',
+    inputSchema: CrossOrgCostSummarySchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async crossOrgCostSummary(input: z.infer<typeof CrossOrgCostSummarySchema>) {
+    if (!this.crossOrgCost) throw new BadRequestException('Cross-org cost summary service is not enabled');
+    const asOfDate = input.asOf ? new Date(input.asOf) : new Date();
+    if (Number.isNaN(asOfDate.getTime())) {
+      throw new BadRequestException('asOf must be a valid ISO-8601 timestamp');
+    }
+    return this.crossOrgCost.build(asOfDate, input.limit, input.cursor);
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_org_usage_rollups',
+    description: 'Get daily LLM usage rollups (cost, credits, event count) for an organization.',
+    inputSchema: OrgUsageRollupsSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getOrgUsageRollups(input: z.infer<typeof OrgUsageRollupsSchema>) {
+    if (!this.usageAgg) throw new BadRequestException('Usage aggregation service is not enabled');
+    const fromDate = new Date(input.from);
+    const toDate = new Date(input.to);
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime()) || fromDate >= toDate) {
+      throw new BadRequestException('from and to must be valid ISO-8601 dates with from < to');
+    }
+    return this.usageAgg.getDailyRollups(input.orgId, input.from, input.to);
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_org_usage_breakdown',
+    description: 'Get LLM usage breakdown by VENDOR or MODEL (optionally including descendants and grouping).',
+    inputSchema: OrgUsageBreakdownSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getOrgUsageBreakdown(input: z.infer<typeof OrgUsageBreakdownSchema>) {
+    if (!this.usageAgg) throw new BadRequestException('Usage aggregation service is not enabled');
+    const fromDate = new Date(input.from);
+    const toDate = new Date(input.to);
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime()) || fromDate >= toDate) {
+      throw new BadRequestException('from and to must be valid ISO-8601 dates with from < to');
+    }
+    return this.usageAgg.getBreakdownByDimension(input.orgId, input.from, input.to, input.by, {
+      includeDescendants: input.includeDescendants,
+      groupBy: input.groupBy,
+    });
+  }
+
+  @McpScopes('token:admin:read')
+  @Tool({
+    name: 'token_svc_get_ai_settings',
+    description: 'Get redacted AI/BYOK settings metadata (never exposes stored API keys).',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  async getAiSettings() {
+    if (!this.aiSettings) throw new BadRequestException('AI settings service is not enabled');
+    return this.aiSettings.getAdminSettingsDTO();
   }
 }

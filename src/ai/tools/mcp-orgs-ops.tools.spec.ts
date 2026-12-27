@@ -10,7 +10,12 @@ import type { CreditGrantService } from '../../credit/services/credit-grant.serv
 import type { CreditLedgerService } from '../../credit/services/credit-ledger.service.js';
 import type { CreditPolicyService } from '../../credit-policy/services/credit-policy.service.js';
 import type { PeriodCloseService } from '../../credit-policy/services/period-close.service.js';
+import type { TenantCryptoService } from '../../crypto/tenant-crypto.service.js';
+import type { OrgHierarchyService } from '../../organizations/services/org-hierarchy.service.js';
 import type { OrganizationsService } from '../../organizations/services/organizations.service.js';
+import type { CrossOrgCostSummaryService } from '../../usage/services/cross-org-cost-summary.service.js';
+import type { UsageAggregationService } from '../../usage/services/usage-aggregation.service.js';
+import type { AiSettingsService } from '../services/ai-settings.service.js';
 import { McpOrgsOpsTools } from './mcp-orgs-ops.tools.js';
 
 const NOW = new Date('2026-12-01T00:00:00.000Z');
@@ -248,5 +253,158 @@ describe('McpOrgsOpsTools', () => {
     await expect(tools.replayWebhookDelivery({ orgId: ORG_ID, deliveryId: DEL_ID })).resolves.toMatchObject({
       id: DEL_ID,
     });
+  });
+
+  it('rejects optional hierarchy/crypto/usage/ai tools cleanly when services are missing', async () => {
+    await expect(tools.getOrgTree({ orgId: ORG_ID })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.getOrgDescendants({ orgId: ORG_ID })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.reparentOrg({ orgId: ORG_ID, newParentOrgId: null })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(tools.getOrgEncryptionKey({ orgId: ORG_ID })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.rotateOrgEncryptionKey({ orgId: ORG_ID })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.crossOrgCostSummary({})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      tools.getOrgUsageRollups({ orgId: ORG_ID, from: '2026-12-01T00:00:00Z', to: '2026-12-02T00:00:00Z' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      tools.getOrgUsageBreakdown({
+        orgId: ORG_ID,
+        from: '2026-12-01T00:00:00Z',
+        to: '2026-12-02T00:00:00Z',
+        by: 'MODEL',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.getAiSettings()).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('handles hierarchy, tenant crypto metadata, usage analytics, and redacted AI settings tools', async () => {
+    const hierarchy = {
+      getTree: jest.fn().mockResolvedValue({ id: ORG_ID, children: [] }),
+      listDescendants: jest.fn().mockResolvedValue([{ id: ORG_ID, relativeDepth: 0 }]),
+      getAncestors: jest.fn().mockResolvedValue([]),
+      reparent: jest.fn().mockResolvedValue({ ...fakeOrg(), parentOrgId: KEY_ID }),
+    };
+    const keyStatus = {
+      orgId: ORG_ID,
+      keyVersion: 2,
+      kekId: 'kek-1',
+      status: 'active',
+      createdAt: NOW.toISOString(),
+      rotatedAt: null,
+    };
+    const tenantCrypto = {
+      getOrgKeyStatus: jest.fn().mockResolvedValue(keyStatus),
+      rotateOrgKey: jest.fn().mockResolvedValue({ ...keyStatus, keyVersion: 3 }),
+    };
+    const usageAgg = {
+      getDailyRollups: jest.fn().mockResolvedValue({ items: [], granularity: 'day' }),
+      getBreakdownByDimension: jest.fn().mockResolvedValue({ items: [], by: 'MODEL' }),
+    };
+    const crossOrgCost = {
+      build: jest.fn().mockResolvedValue({ items: [], nextCursor: null }),
+    };
+    const aiSettings = {
+      getAdminSettingsDTO: jest.fn().mockResolvedValue({
+        enabled: true,
+        configured: true,
+        source: 'db',
+        provider: 'openai',
+        model: 'gpt-4o',
+        hasApiKey: true,
+        baseUrl: null,
+        mcpEnabled: true,
+        encryptionKeyConfigured: true,
+        updatedAt: NOW.toISOString(),
+      }),
+    };
+    orgs.get.mockResolvedValue({ ...fakeOrg(), parentOrgId: null });
+
+    const fullTools = new McpOrgsOpsTools(
+      orgs as unknown as OrganizationsService,
+      apiKeys as unknown as ApiKeyService,
+      policy as unknown as CreditPolicyService,
+      periodClose as unknown as PeriodCloseService,
+      grants as unknown as CreditGrantService,
+      ledger as unknown as CreditLedgerService,
+      webhooks as unknown as WebhookDeliveriesService,
+      hierarchy as unknown as OrgHierarchyService,
+      tenantCrypto as unknown as TenantCryptoService,
+      usageAgg as unknown as UsageAggregationService,
+      crossOrgCost as unknown as CrossOrgCostSummaryService,
+      aiSettings as unknown as AiSettingsService,
+    );
+
+    await expect(fullTools.getOrgTree({ orgId: ORG_ID })).resolves.toEqual({ id: ORG_ID, children: [] });
+    await expect(fullTools.getOrgDescendants({ orgId: ORG_ID })).resolves.toEqual({
+      items: [{ id: ORG_ID, relativeDepth: 0 }],
+      nextCursor: null,
+    });
+
+    const reparentDry = await fullTools.reparentOrg({ orgId: ORG_ID, newParentOrgId: KEY_ID, dryRun: true });
+    expect(reparentDry).toMatchObject({
+      dryRun: true,
+      currentParentOrgId: null,
+      proposedParentOrgId: KEY_ID,
+      currentAncestors: [],
+    });
+    expect(hierarchy.reparent).not.toHaveBeenCalled();
+
+    const reparented = await fullTools.reparentOrg({ orgId: ORG_ID, newParentOrgId: KEY_ID });
+    expect(reparented).not.toHaveProperty('alertWebhookSecret');
+    expect(hierarchy.reparent).toHaveBeenCalledWith(ORG_ID, KEY_ID);
+
+    await expect(fullTools.getOrgEncryptionKey({ orgId: ORG_ID })).resolves.toEqual(keyStatus);
+    const rotateDry = await fullTools.rotateOrgEncryptionKey({ orgId: ORG_ID, dryRun: true });
+    expect(rotateDry).toMatchObject({ dryRun: true, proposedKeyVersion: 3 });
+    expect(tenantCrypto.rotateOrgKey).not.toHaveBeenCalled();
+
+    await expect(fullTools.rotateOrgEncryptionKey({ orgId: ORG_ID })).resolves.toMatchObject({ keyVersion: 3 });
+
+    await expect(fullTools.crossOrgCostSummary({ asOf: 'not-a-date' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(fullTools.crossOrgCostSummary({ asOf: '2026-12-01T00:00:00Z', limit: 10 })).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+    });
+    expect(crossOrgCost.build).toHaveBeenCalledWith(new Date('2026-12-01T00:00:00Z'), 10, undefined);
+    await fullTools.crossOrgCostSummary({});
+    expect(crossOrgCost.build).toHaveBeenCalledTimes(2);
+
+    await expect(
+      fullTools.getOrgUsageRollups({ orgId: ORG_ID, from: '2026-12-05T00:00:00Z', to: '2026-12-01T00:00:00Z' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      fullTools.getOrgUsageRollups({ orgId: ORG_ID, from: '2026-12-01T00:00:00Z', to: '2026-12-05T00:00:00Z' }),
+    ).resolves.toEqual({ items: [], granularity: 'day' });
+
+    await expect(
+      fullTools.getOrgUsageBreakdown({
+        orgId: ORG_ID,
+        from: '2026-12-05T00:00:00Z',
+        to: '2026-12-01T00:00:00Z',
+        by: 'VENDOR',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      fullTools.getOrgUsageBreakdown({
+        orgId: ORG_ID,
+        from: '2026-12-01T00:00:00Z',
+        to: '2026-12-05T00:00:00Z',
+        by: 'MODEL',
+        includeDescendants: true,
+        groupBy: 'cost_center',
+      }),
+    ).resolves.toEqual({ items: [], by: 'MODEL' });
+    expect(usageAgg.getBreakdownByDimension).toHaveBeenCalledWith(
+      ORG_ID,
+      '2026-12-01T00:00:00Z',
+      '2026-12-05T00:00:00Z',
+      'MODEL',
+      { includeDescendants: true, groupBy: 'cost_center' },
+    );
+
+    const settings = await fullTools.getAiSettings();
+    expect(settings).toMatchObject({ hasApiKey: true, provider: 'openai' });
+    expect(settings).not.toHaveProperty('apiKey');
   });
 });

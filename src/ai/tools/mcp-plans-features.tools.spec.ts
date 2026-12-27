@@ -1,5 +1,15 @@
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { McpContext } from '@nestjs/mcp';
+import {
+  DiscountCompoundModeENUM,
+  DiscountCreditImpactENUM,
+  DiscountDurationTypeENUM,
+  DiscountScopeTypeENUM,
+  DiscountStackingModeENUM,
+  DiscountTypeENUM,
+  OrgDiscountStatusENUM,
+} from '@redbricksoftware/token-svc-sdk/types';
+import type { DiscountsService } from '../../discounts/services/discounts.service.js';
 import type { MeterAggregationService } from '../../meters/services/meter-aggregation.service.js';
 import type { MeterAnalyticsService } from '../../meters/services/meter-analytics.service.js';
 import { FeatureValueTypeENUM } from '../../plans/entities/feature-definition.entity.js';
@@ -202,5 +212,181 @@ describe('McpPlansFeaturesTools', () => {
       to: '2026-12-02T00:00:00Z',
       granularity: 'day',
     });
+  });
+
+  it('rejects all discount tools cleanly when DiscountsService is not enabled', async () => {
+    await expect(tools.orgListDiscounts({}, orgCtx(ORG_ID))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.listDiscounts({})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.getDiscount({ id: ID })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      tools.createDiscount({
+        code: 'LAUNCH',
+        name: 'Launch',
+        discountType: DiscountTypeENUM.PERCENTAGE,
+        percentBps: 1000,
+        scopeType: DiscountScopeTypeENUM.ALL_CHARGES,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.updateDiscount({ id: ID, name: 'Updated' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.deleteDiscount({ id: ID })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.listOrgDiscounts({ orgId: ORG_ID })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(tools.assignOrgDiscount({ orgId: ORG_ID, templateCode: 'LAUNCH' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(tools.updateOrgDiscount({ orgId: ORG_ID, discountId: ID, name: 'Renamed' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(tools.revokeOrgDiscount({ orgId: ORG_ID, discountId: ID })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(tools.listOrgDiscountApplications({ orgId: ORG_ID })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      tools.previewOrgDiscounts({ orgId: ORG_ID, from: '2026-12-01T00:00:00Z', to: '2026-12-02T00:00:00Z' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('handles full discount catalog, org discount CRUD, applications, preview, and org_list_discounts', async () => {
+    const tpl = {
+      id: ID,
+      code: 'LAUNCH',
+      name: 'Launch 10%',
+      description: null,
+      discountType: DiscountTypeENUM.PERCENTAGE,
+      percentBps: 1000,
+      amountCents: null,
+      bonusQuantityMicro: null,
+      overrideUnitPriceMicroCents: null,
+      currency: 'USD',
+      scopeType: DiscountScopeTypeENUM.ALL_CHARGES,
+      scopeTargets: {},
+      maxDiscountCentsPerPeriod: 50000n,
+      maxTotalDiscountCents: null,
+      minSubtotalCents: null,
+      stackingMode: DiscountStackingModeENUM.STACKABLE,
+      compoundMode: DiscountCompoundModeENUM.COMPOUND,
+      applyOrder: 50,
+      appliesToCustomRates: false,
+      creditImpact: DiscountCreditImpactENUM.BILLING_ONLY,
+      durationType: DiscountDurationTypeENUM.FOREVER,
+      durationPeriods: null,
+      eligiblePlanSlugs: ['pro'],
+      isActive: true,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    const orgDisc = {
+      ...tpl,
+      orgId: ORG_ID,
+      templateId: ID,
+      planAssignmentId: null,
+      keepOnPlanChange: true,
+      effectiveFrom: NOW,
+      effectiveTo: null,
+      status: OrgDiscountStatusENUM.ACTIVE,
+      reason: 'deal',
+      externalRef: 'crm-1',
+      createdBy: 'admin',
+      revokedAt: null,
+      revokedBy: null,
+      revokedReason: null,
+    };
+    const appRow = {
+      id: ID,
+      orgId: ORG_ID,
+      orgDiscountId: ID,
+      periodStart: NOW,
+      periodEnd: NOW,
+      targetSku: 'invoice:all_charges',
+      grossCents: 10000n,
+      discountCents: 1000n,
+      netCents: 9000n,
+      submissionId: null,
+      createdAt: NOW,
+    };
+
+    const discounts = {
+      listTemplates: jest.fn().mockResolvedValue([tpl]),
+      getTemplateById: jest.fn().mockResolvedValue(tpl),
+      createTemplate: jest.fn().mockResolvedValue(tpl),
+      updateTemplate: jest.fn().mockResolvedValue(tpl),
+      deleteTemplate: jest.fn().mockResolvedValue(undefined),
+      listOrgDiscounts: jest.fn().mockResolvedValue([orgDisc]),
+      getLifetimeAppliedByDiscountId: jest.fn().mockResolvedValue(new Map([[ID, 2500n]])),
+      assignOrgDiscount: jest.fn().mockResolvedValue(orgDisc),
+      updateOrgDiscount: jest.fn().mockResolvedValue(orgDisc),
+      revokeOrgDiscount: jest.fn().mockResolvedValue({ ...orgDisc, status: OrgDiscountStatusENUM.REVOKED }),
+      listApplications: jest.fn().mockResolvedValue([appRow]),
+      resolveCandidateInputToRule: jest.fn().mockResolvedValue({ id: 'candidate-0' }),
+    };
+    meterAgg.buildOrgPeriodSummary.mockResolvedValue({ totalCents: '9000' });
+
+    const withDiscounts = new McpPlansFeaturesTools(
+      features as unknown as FeatureDefinitionsService,
+      plans as unknown as PlansService,
+      meterAgg as unknown as MeterAggregationService,
+      meterAnalytics as unknown as MeterAnalyticsService,
+      discounts as unknown as DiscountsService,
+    );
+
+    expect((await withDiscounts.listDiscounts({ isActive: true })).items).toHaveLength(1);
+    expect((await withDiscounts.getDiscount({ id: ID })).code).toBe('LAUNCH');
+    await withDiscounts.createDiscount({
+      code: 'LAUNCH',
+      name: 'Launch 10%',
+      discountType: DiscountTypeENUM.PERCENTAGE,
+      percentBps: 1000,
+      scopeType: DiscountScopeTypeENUM.ALL_CHARGES,
+      maxDiscountCentsPerPeriod: '50000',
+      eligiblePlanSlugs: ['pro'],
+    });
+    expect(discounts.createTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({ maxDiscountCentsPerPeriod: '50000', eligiblePlanSlugs: ['pro'] }),
+    );
+    await withDiscounts.updateDiscount({ id: ID, name: 'Launch 15%' });
+    expect(discounts.updateTemplate).toHaveBeenCalledWith(ID, { name: 'Launch 15%' });
+    await expect(withDiscounts.deleteDiscount({ id: ID })).resolves.toEqual({ deleted: true, id: ID });
+
+    const adminOrgList = await withDiscounts.listOrgDiscounts({ orgId: ORG_ID });
+    expect(adminOrgList.items[0].lifetimeAppliedCents).toBe('2500');
+
+    await expect(withDiscounts.orgListDiscounts({}, orgCtx())).rejects.toBeInstanceOf(UnauthorizedException);
+    const selfOrgList = await withDiscounts.orgListDiscounts({ status: OrgDiscountStatusENUM.ACTIVE }, orgCtx(ORG_ID));
+    expect(selfOrgList.items[0].lifetimeAppliedCents).toBe('2500');
+    expect(discounts.listOrgDiscounts).toHaveBeenLastCalledWith(ORG_ID, { status: OrgDiscountStatusENUM.ACTIVE });
+
+    await withDiscounts.assignOrgDiscount({ orgId: ORG_ID, templateCode: 'LAUNCH', keepOnPlanChange: true });
+    await withDiscounts.updateOrgDiscount({
+      orgId: ORG_ID,
+      discountId: ID,
+      status: OrgDiscountStatusENUM.PAUSED,
+    });
+    expect(discounts.updateOrgDiscount).toHaveBeenCalledWith(ORG_ID, ID, { status: OrgDiscountStatusENUM.PAUSED });
+    await withDiscounts.revokeOrgDiscount({ orgId: ORG_ID, discountId: ID, reason: 'ended' });
+    const apps = await withDiscounts.listOrgDiscountApplications({ orgId: ORG_ID });
+    expect(apps.items[0].discountCents).toBe('1000');
+
+    await expect(
+      withDiscounts.previewOrgDiscounts({
+        orgId: ORG_ID,
+        from: '2026-12-05T00:00:00Z',
+        to: '2026-12-02T00:00:00Z',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      withDiscounts.previewOrgDiscounts({
+        orgId: ORG_ID,
+        from: '2026-12-01T00:00:00Z',
+        to: '2026-12-02T00:00:00Z',
+        candidateDiscounts: [{ templateCode: 'LAUNCH' }],
+      }),
+    ).resolves.toEqual({ totalCents: '9000' });
+    expect(discounts.resolveCandidateInputToRule).toHaveBeenCalledTimes(1);
+    await expect(
+      withDiscounts.previewOrgDiscounts({
+        orgId: ORG_ID,
+        from: '2026-12-01T00:00:00Z',
+        to: '2026-12-02T00:00:00Z',
+      }),
+    ).resolves.toEqual({ totalCents: '9000' });
   });
 });

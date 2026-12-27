@@ -491,7 +491,7 @@ describe('MCP Auth, RBAC, Audit & End-to-End Platform Config', () => {
     const registry = moduleRef.get(McpRegistry);
 
     const registered = registry.tools.map((t) => t.name);
-    expect(registered.length).toBe(109);
+    expect(registered.length).toBe(130);
     const missing = registered.filter((name) => !TOOL_SCOPE_REGISTRY.has(name));
     expect(missing).toEqual([]);
 

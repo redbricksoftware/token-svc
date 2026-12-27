@@ -65,10 +65,11 @@ export const TOOL_SCOPE_REGISTRY: ReadonlyMap<string, readonly TokenMcpScope[]> 
   // Existing standalone org meter tools (2)
   ['org_list_meter_events', ['token:org:read']],
   ['org_check_meter_caps', ['token:org:read']],
-  // New org-scoped entitlements & meter usage tools (3)
+  // New org-scoped entitlements & meter usage tools (4)
   ['org_get_entitlements', ['token:org:read']],
   ['org_get_meter_usage_summary', ['token:org:read']],
   ['org_get_meter_usage_breakdown', ['token:org:read']],
+  ['org_list_discounts', ['token:org:read']],
 
   // Existing core admin tools (8)
   ['admin_cross_org_cost_summary', ['token:admin:read']],
@@ -109,11 +110,20 @@ export const TOOL_SCOPE_REGISTRY: ReadonlyMap<string, readonly TokenMcpScope[]> 
   ['token_svc_retire_credit_rate_card', ['token:billing:admin']],
   ['token_svc_credit_reconciliation', ['token:admin:read']],
 
-  // New portable orgs & ops tools (18)
+  // Portable orgs & ops tools (27)
   ['token_svc_list_orgs', ['token:admin:read']],
   ['token_svc_get_org', ['token:admin:read']],
   ['token_svc_create_org', ['token:admin:write']],
   ['token_svc_update_org', ['token:admin:write']],
+  ['token_svc_get_org_tree', ['token:admin:read']],
+  ['token_svc_get_org_descendants', ['token:admin:read']],
+  ['token_svc_reparent_org', ['token:admin:write']],
+  ['token_svc_get_org_encryption_key', ['token:admin:read']],
+  ['token_svc_rotate_org_encryption_key', ['token:billing:admin']],
+  ['token_svc_cross_org_cost_summary', ['token:admin:read']],
+  ['token_svc_get_org_usage_rollups', ['token:admin:read']],
+  ['token_svc_get_org_usage_breakdown', ['token:admin:read']],
+  ['token_svc_get_ai_settings', ['token:admin:read']],
   ['token_svc_get_credit_policy', ['token:admin:read']],
   ['token_svc_update_credit_policy', ['token:billing:admin']],
   ['token_svc_set_org_metering', ['token:billing:admin']],
@@ -129,7 +139,7 @@ export const TOOL_SCOPE_REGISTRY: ReadonlyMap<string, readonly TokenMcpScope[]> 
   ['token_svc_list_webhook_deliveries', ['token:admin:read']],
   ['token_svc_replay_webhook_delivery', ['token:admin:write']],
 
-  // New standalone plans & features tools (14 admin; 3 org listed above)
+  // Standalone plans, features & discounts tools (25 admin; 4 org listed above)
   ['token_svc_list_features', ['token:admin:read']],
   ['token_svc_get_feature', ['token:admin:read']],
   ['token_svc_create_feature', ['token:admin:write']],
@@ -144,6 +154,17 @@ export const TOOL_SCOPE_REGISTRY: ReadonlyMap<string, readonly TokenMcpScope[]> 
   ['token_svc_assign_org_plan', ['token:admin:write']],
   ['token_svc_unassign_org_plan', ['token:admin:write']],
   ['token_svc_get_org_entitlements', ['token:admin:read']],
+  ['token_svc_list_discounts', ['token:admin:read']],
+  ['token_svc_get_discount', ['token:admin:read']],
+  ['token_svc_create_discount', ['token:admin:write']],
+  ['token_svc_update_discount', ['token:admin:write']],
+  ['token_svc_delete_discount', ['token:admin:write']],
+  ['token_svc_list_org_discounts', ['token:admin:read']],
+  ['token_svc_assign_org_discount', ['token:admin:write']],
+  ['token_svc_update_org_discount', ['token:admin:write']],
+  ['token_svc_revoke_org_discount', ['token:admin:write']],
+  ['token_svc_list_org_discount_applications', ['token:admin:read']],
+  ['token_svc_preview_org_discounts', ['token:admin:read']],
 
   // New standalone meters & billing tools (33)
   ['token_svc_list_meters', ['token:admin:read']],

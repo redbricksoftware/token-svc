@@ -50,6 +50,7 @@ const CreateMeterSchema = z.object({
   unit: z.string().min(1).max(64),
   aggregation: z.nativeEnum(MeterAggregationENUM),
   description: z.string().max(2000).optional(),
+  featureKey: z.string().max(64).nullable().optional(),
 });
 
 const UpdateMeterSchema = z.object({
@@ -57,6 +58,7 @@ const UpdateMeterSchema = z.object({
   displayName: z.string().min(1).max(128).optional(),
   unit: z.string().min(1).max(64).optional(),
   description: z.string().max(2000).nullable().optional(),
+  featureKey: z.string().max(64).nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -152,6 +154,7 @@ const CreateFeeScheduleSchema = z.object({
   name: z.string().min(1).max(200),
   amountCents: z.string().regex(/^\d+$/),
   currency: z.string().max(8).optional(),
+  featureKey: z.string().max(64).nullable().optional(),
   effectiveFrom: z.string(),
   effectiveTo: z.string().nullable().optional(),
 });
@@ -161,6 +164,7 @@ const UpdateFeeScheduleSchema = z.object({
   feeId: z.string().uuid(),
   name: z.string().min(1).max(200).optional(),
   amountCents: z.string().regex(/^\d+$/).optional(),
+  featureKey: z.string().max(64).nullable().optional(),
   effectiveTo: z.string().nullable().optional(),
   isActive: z.boolean().optional(),
 });
