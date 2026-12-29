@@ -12,7 +12,7 @@ const MAX_RETRY_DELAY_MS = 5_000;
  * at most `MAX_RETRY_DELAY_MS` later. With Redis up, jobs in progress still finish.
  */
 @Injectable()
-export class BullConnection implements OnModuleDestroy {
+export class BullConnection {
   private stopping = false;
 
   options(): RedisOptions & { url: string } {
@@ -23,15 +23,28 @@ export class BullConnection implements OnModuleDestroy {
     };
   }
 
-  /** Runs before the worker and the queues are closed, see {@link BullConnectionModule}. */
-  onModuleDestroy(): void {
+  /** Has to come before the worker and the queues are closed, see {@link BullConnectionStopModule}. */
+  stop(): void {
     this.stopping = true;
   }
 }
 
-/**
- * Nest stops global modules last, and BullMQ's are global. So this one must not be
- * global, nor may the provider move into `BullModule.forRootAsync`.
- */
 @Module({ providers: [BullConnection], exports: [BullConnection] })
 export class BullConnectionModule {}
+
+@Injectable()
+class BullConnectionStop implements OnModuleDestroy {
+  constructor(private readonly connection: BullConnection) {}
+
+  onModuleDestroy(): void {
+    this.connection.stop();
+  }
+}
+
+/**
+ * Nest stops global modules last, together with the modules that they inject from.
+ * BullMQ's are global and inject BullConnection, so its own module stops too late.
+ * This one must not be global, and nothing may inject from it.
+ */
+@Module({ imports: [BullConnectionModule], providers: [BullConnectionStop] })
+export class BullConnectionStopModule {}

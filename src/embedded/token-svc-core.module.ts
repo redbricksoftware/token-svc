@@ -21,7 +21,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
 import { PlansModule } from '../plans/plans.module.js';
 import { ReconModule } from '../recon/recon.module.js';
-import { BullConnection, BullConnectionModule } from '../shared/bull-connection.js';
+import { BullConnection, BullConnectionModule, BullConnectionStopModule } from '../shared/bull-connection.js';
 import { AppLoggerModule } from '../shared/logger.js';
 import { RedisModule } from '../shared/redis.module.js';
 import { UsageModule } from '../usage/usage.module.js';
@@ -92,6 +92,7 @@ export class TokenSvcCoreModule {
         inject: [BullConnection],
         useFactory: (redis: BullConnection) => ({ connection: redis.options() }),
       }),
+      BullConnectionStopModule,
       RedisModule,
       CryptoModule,
       RlsModule,

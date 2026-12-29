@@ -27,7 +27,7 @@ import { PlansModule } from './plans/plans.module.js';
 import { ConfigDraftsModule } from './config-drafts/config-drafts.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { ReconModule } from './recon/recon.module.js';
-import { BullConnection, BullConnectionModule } from './shared/bull-connection.js';
+import { BullConnection, BullConnectionModule, BullConnectionStopModule } from './shared/bull-connection.js';
 import { RedisModule } from './shared/redis.module.js';
 import { ApiKeyThrottlerModule } from './auth/throttler/api-key-throttler.module.js';
 import { BillingExportRun } from './billing-export/entities/billing-export-run.entity.js';
@@ -71,6 +71,7 @@ import { McpConfigStudioTools } from './ai/tools/mcp-config-studio.tools.js';
       inject: [BullConnection],
       useFactory: (redis: BullConnection) => ({ connection: redis.options() }),
     }),
+    BullConnectionStopModule,
     ScheduleModule.forRoot(),
     RedisModule,
     CryptoModule,

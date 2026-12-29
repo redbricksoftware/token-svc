@@ -11,7 +11,7 @@ describe('BullConnection', () => {
   it('gives a lost connection up once the app stops, also for options handed out before', () => {
     const c = new BullConnection();
     const { retryStrategy } = c.options();
-    c.onModuleDestroy();
+    c.stop();
     expect(retryStrategy!(1)).toBeNull();
   });
 });
