@@ -122,6 +122,10 @@ npm run audit:gate
 
 The page of the MCP app (`mcp-app/`) is committed ready-built in `src/ai/mcp-app/assets`. After a change in `mcp-app/`, run `npm run build:mcp-app` and commit the result.
 
+## Contributing
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
 [MIT](./LICENSE)
