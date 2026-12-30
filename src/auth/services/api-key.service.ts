@@ -38,6 +38,8 @@ interface VerifiedKeyCacheEntry {
 const DEFAULT_VERIFY_CACHE_TTL_MS = 30_000;
 const DEFAULT_VERIFY_CACHE_MAX_ENTRIES = 5_000;
 
+const PG_UNDEFINED_FUNCTION = '42883';
+
 @Injectable()
 export class ApiKeyService {
   private readonly log = new Logger(ApiKeyService.name);
@@ -379,8 +381,10 @@ export class ApiKeyService {
           }
           return null;
         }
-      } catch {
-        // Fallback for bare test schemas or unit tests without the RLS migration.
+      } catch (err) {
+        // Only a database without the RLS migration has no such function. Anything else, such as a
+        // missing right, must not look like a wrong key.
+        if ((err as { code?: unknown } | null)?.code !== PG_UNDEFINED_FUNCTION) throw err;
       }
     }
 

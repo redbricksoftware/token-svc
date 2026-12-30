@@ -14,8 +14,10 @@ credit/cap ledger, and billing-submission platform) into this project. Read
      (`tok_admin_*`), `EXPORT_URL_SIGNING_KEY`, and `CURSOR_SIGNING_SECRET`.
    - Optionally set `STRIPE_SECRET_KEY` if using `STRIPE` billing targets
      without per-target API keys.
-   - Run `npm run migration:run:prod` to apply migrations `1700000000000`–
-     `1700000000004`, then verify `GET /readyz` returns 200.
+   - On a Postgres of your own or a managed one, create the two database roles
+     first (`docker/roles/create-roles.sql`, "Database roles" in `STANDALONE.md`).
+   - Run `npm run migration:run:prod` to apply all migrations, then verify
+     `GET /readyz` returns 200.
 
 2. Wire backend SDK calls:
    - Install `@redbricksoftware/token-svc-sdk` (zero runtime/peer dependencies).

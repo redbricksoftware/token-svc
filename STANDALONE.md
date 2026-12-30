@@ -29,7 +29,9 @@ The production `Dockerfile` uses a multi-stage `node:22-slim` build, runs as non
 
 | Variable | Description |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection URL (migrations-only, `synchronize: false`) |
+| `DATABASE_URL` | PostgreSQL connection of the running service, as the runtime role. See [Database roles](#database-roles) |
+| `DATABASE_MIGRATION_URL` | PostgreSQL connection of the migrations, as the owner of the tables (default: `DATABASE_URL`) |
+| `RLS_ENFORCE_ROLE_CHECK` | Refuse to start as a role that is above row-level security or owns the tables (default: `true` with `NODE_ENV` `production` or `staging`) |
 | `REDIS_URL` | Redis connection URL for BullMQ queues, rate limiting, and cron leader election |
 | `PUBLIC_BASE_URL` | External URL used when generating signed CSV download URLs |
 | `ADMIN_BOOTSTRAP_KEY` | Initial admin API key seeded on boot (min 32 chars, `tok_admin_*`) |
@@ -89,6 +91,58 @@ What it means: everyone with an admin key can make this service send signed `POS
 | `1700000000019-value-checks` | Checks for credit prices, policies, API key scope, grant draws, limits and model prices |
 | `1700000000020-usage-balance-index` | `usage_events_org_time_credits_idx`, in place of `usage_events_org_time_idx` |
 | `1700000000021-undelivered-alerts-index` | `credit_alert_state_undelivered_idx` |
+| `1700000000022-owner-policies` | Policies for the owner of the tables, so that it needs no superuser rights and no `BYPASSRLS` |
+
+### Database roles
+
+The service uses two roles. Neither is a superuser, and neither needs `BYPASSRLS`, `CREATEROLE` or `CREATEDB`.
+
+| | Owner, `DATABASE_MIGRATION_URL` | Runtime, `DATABASE_URL` |
+| --- | --- | --- |
+| Example name | `token_svc_owner` | `token_svc_app` |
+| Used by | `npm run migration:run:prod` only | the running service |
+| In the database | `CONNECT`, and `CREATE` for the extension `pgcrypto`. Without `CREATE`, have the extension installed before the first migration | `CONNECT` |
+| In the schema `public` | `USAGE`, `CREATE` | `USAGE` |
+| On the tables | owns them, and the functions | `SELECT`, `INSERT`, `UPDATE`, `DELETE`; migration 13 grants this to a role named `token_svc_app` that exists by then |
+| Must not | | be the owner or a member of it, be a superuser, or have `BYPASSRLS` |
+
+[`docker/roles/create-roles.sql`](./docker/roles/create-roles.sql) makes both roles. Create them before the first migration.
+
+**Your own Postgres.** As a superuser:
+
+```bash
+createdb token_svc
+psql -d token_svc -f docker/roles/create-roles.sql
+psql -d token_svc -c '\password token_svc_owner' -c '\password token_svc_app'
+```
+
+`docker-compose.yml` uses the superuser of its container as the owner. That works as well, but this role is above row-level security, so do not use it elsewhere.
+
+**A managed Postgres.** Do the same as the administrator that the provider gives you. It needs `CREATEROLE`, and it must own the database, which it does if it created it. It does not have to be a superuser. The service itself never connects as this role.
+
+**Another name for the runtime role, or one that was created after the migrations.** Run this as the owner:
+
+```sql
+GRANT USAGE ON SCHEMA public TO my_runtime_role; -- or as the administrator, if the owner may not
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO my_runtime_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO my_runtime_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO my_runtime_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO my_runtime_role;
+```
+
+**Another owner.** Three policies name the owner. After `REASSIGN OWNED`, or a restore as another role, run the migrations again as the new owner. That makes these policies anew, also when no migration is pending. A runner of your own should call `runMigrations(dataSource)` from the package, which does the same; `dataSource.runMigrations()` of TypeORM alone does not.
+
+**Backups.** Row-level security is forced for the owner too, so a plain `pg_dump` as the owner stops with an error. Let it read all organizations:
+
+```bash
+PGOPTIONS='-c app.scope=admin' pg_dump --enable-row-security "$DATABASE_MIGRATION_URL" > backup.sql
+```
+
+Without `PGOPTIONS`, `--enable-row-security` writes a dump **without** the rows of the organizations, and says nothing. To restore as another owner, add `--no-owner --no-privileges` to the dump, set the same `PGOPTIONS` for `psql`, then run the grants and the migrations as above.
+
+**What the start checks.** In a transaction that it rolls back, the service looks up an API key the way a request does. If that fails, it does not start, and the message says which right or policy is missing. With `RLS_ENFORCE_ROLE_CHECK` it also refuses a runtime role that is a superuser, has `BYPASSRLS`, or is a member of the owner.
+
+**What this protects against.** Row-level security catches a mistake in the service: a query that forgets its organization finds nothing. It does not stop somebody who can run any SQL as the runtime role. The service itself chooses the organization, or all of them, with the setting `app.scope`, so whoever has this connection can too. Keep `DATABASE_URL` as secret as the data.
 
 ---
 

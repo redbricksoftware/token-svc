@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { IsNull, QueryFailedError, Repository } from 'typeorm';
+import { explainMissingRight } from '../../db/rls/owner-policies.js';
 import { runAsAdmin } from '../../db/rls/rls-context.js';
 import { ApiKey } from '../entities/api-key.entity.js';
 import { BOOTSTRAP_ONLY_PERMISSIONS, FULL_PLATFORM_PERMISSIONS } from '../permissions.js';
@@ -66,6 +67,8 @@ export class AdminBootstrapService implements OnModuleInit {
         }
         throw err;
       }
+    }).catch((err: unknown) => {
+      throw explainMissingRight(err);
     });
   }
 }

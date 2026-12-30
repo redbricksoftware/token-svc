@@ -5,6 +5,15 @@ import {
   shouldEnforceRlsRoleCheck,
 } from './rls-startup-assertion.service.js';
 
+/** A database where the functions of the owner work; rls-startup-assertion.int-spec.ts has those where they do not. */
+const createQueryRunner = () => ({
+  isTransactionActive: true,
+  startTransaction: jest.fn(),
+  rollbackTransaction: jest.fn(() => Promise.resolve()),
+  release: jest.fn(),
+  query: jest.fn(() => Promise.resolve([{ id: 'k', last_used_at: new Date(), matches: true }])),
+});
+
 describe('RlsStartupAssertionService', () => {
   const origEnv = process.env;
 
@@ -24,9 +33,9 @@ describe('RlsStartupAssertionService', () => {
     expect(shouldEnforceRlsRoleCheck({ NODE_ENV: 'development' })).toBe(false);
   });
 
-  it('skips DB checks when enforcement disabled', async () => {
+  it('skips the check of the role when enforcement is disabled', async () => {
     process.env.RLS_ENFORCE_ROLE_CHECK = 'false';
-    const ds = { query: jest.fn() } as unknown as DataSource;
+    const ds = { query: jest.fn(), createQueryRunner } as unknown as DataSource;
     const svc = new RlsStartupAssertionService(ds);
     await svc.onApplicationBootstrap();
     expect(ds.query).not.toHaveBeenCalled();
@@ -35,6 +44,7 @@ describe('RlsStartupAssertionService', () => {
   it('passes when runtime role is NOSUPERUSER NOBYPASSRLS and all tables have ENABLE + FORCE RLS', async () => {
     process.env.RLS_ENFORCE_ROLE_CHECK = 'true';
     const ds = {
+      createQueryRunner,
       query: jest
         .fn()
         .mockResolvedValueOnce([{ rolname: 'token_svc_app', rolsuper: false, rolbypassrls: false }])

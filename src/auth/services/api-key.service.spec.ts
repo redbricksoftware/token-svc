@@ -641,3 +641,21 @@ describe('ApiKeyService.listByScope — composite (createdAt, id) keyset paginat
     expect(qb2.qb.take).toHaveBeenCalledWith(201);
   });
 });
+
+describe('ApiKeyService.verify when the lookup in the database fails', () => {
+  const service = (code: string) => {
+    const query = jest.fn().mockRejectedValue(Object.assign(new Error('refused'), { code }));
+    const repo = { manager: { query }, findOne: jest.fn().mockResolvedValue(null), find: jest.fn().mockResolvedValue([]) };
+    return { repo, svc: new ApiKeyService(repo as unknown as Repository<ApiKey>) };
+  };
+
+  it('does not take a missing right for a wrong key', async () => {
+    await expect(service('42501').svc.verify('tok_live_whatever')).rejects.toThrow('refused');
+  });
+
+  it('reads the table where the function does not exist yet', async () => {
+    const { repo, svc } = service('42883');
+    expect(await svc.verify('tok_live_whatever')).toBeNull();
+    expect(repo.findOne).toHaveBeenCalled();
+  });
+});

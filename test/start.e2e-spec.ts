@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DataSource } from 'typeorm';
+import { bindOwnerPolicies } from '../src/db/rls/owner-policies.js';
 
 /** The program itself, as it is deployed: what it prints when it cannot start (token-svc-931-01). */
 describe('a start that fails', () => {
@@ -49,7 +50,7 @@ describe('a start that fails', () => {
   });
 
   describe('because the first admin key cannot be saved', () => {
-    const url = new URL(process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL!);
+    const url = new URL(process.env.TEST_SUPERUSER_URL!);
     url.pathname = '/postgres'; // beside the database of the other suites
     const db = new DataSource({ type: 'postgres', url: url.href });
     beforeAll(async () => {
@@ -67,6 +68,37 @@ describe('a start that fails', () => {
       expect(text).toContain('42703');
       expect(text).toContain('INSERT INTO');
       for (const value of ['HIDE', '$2b$', 'PARAMETERS']) expect(text).not.toContain(value);
+    });
+  });
+
+  /** Healthy probes and 401 for every key: that is what these would be without the check. */
+  describe('because of the database roles', () => {
+    const owner = new DataSource({ type: 'postgres', url: process.env.DATABASE_MIGRATION_URL });
+    beforeAll(() => owner.initialize());
+    afterAll(() => owner.destroy());
+
+    it('names the owner that cannot see the keys, and what to do', async () => {
+      await owner.query(`ALTER POLICY api_keys_owner_select ON api_keys TO token_svc_app`);
+      try {
+        const { code, text } = await start({});
+        expect(code).toBe(1);
+        expect(text).toContain('API keys cannot be looked up');
+        expect(text).toContain("'token_svc_owner'");
+        expect(text).toContain('npm run migration:run:prod');
+      } finally {
+        await bindOwnerPolicies(owner);
+      }
+    });
+
+    it.each(['legacy_full', 'disabled'])('names the right that the runtime role lacks, with BOOTSTRAP_KEY_MODE %s', async (BOOTSTRAP_KEY_MODE) => {
+      await owner.query(`REVOKE SELECT, INSERT ON api_keys FROM token_svc_app`);
+      try {
+        const { code, text } = await start({ BOOTSTRAP_KEY_MODE });
+        expect(code).toBe(1);
+        expect(text).toContain('lacks a right that the service needs: permission denied for table api_keys');
+      } finally {
+        await owner.query(`GRANT SELECT, INSERT ON api_keys TO token_svc_app`);
+      }
     });
   });
 });

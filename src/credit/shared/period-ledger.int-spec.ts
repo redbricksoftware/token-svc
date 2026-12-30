@@ -86,6 +86,7 @@ describe('readSpend', () => {
   });
 
   it('reads each charge once, however often the limit changed (904-06)', async () => {
+    await k.ds.query('TRUNCATE usage_events'); // a plan that reads the whole table would count the rows of the tests above
     const orgId = await orgWith(Array.from({ length: 20_000 }, (_, i) => ({ occurred: i / 400, admitted: null, credits: 1 })));
     await k.ds.query('ANALYZE usage_events'); // enough rows, and known to the planner, for the plan of a busy org
     interface Plan {

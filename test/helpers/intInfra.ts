@@ -4,10 +4,15 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DataSource } from 'typeorm';
 import { MIGRATIONS } from '../../src/migrations/index.js';
+import { grantPlainRoles, OWNER, RUNTIME, urlAs } from './plainRoles.js';
 
 export interface IntInfra {
+  /** As the owner of the tables: no superuser and no BYPASSRLS, bound by the policies like everybody. */
   databaseUrl: string;
+  /** As the role of the running service. */
   appDatabaseUrl: string;
+  /** Only to prepare what an operator prepares. */
+  superuserUrl: string;
   redisUrl: string;
 }
 
@@ -43,6 +48,11 @@ const CONTAINERS_FILE = path.join(moduleDir, '..', 'int', '.containers.json');
  * database (e.g. runMigrations.int-spec, which runs migrations of its own on
  * tables of its own): they get an empty `int_w<id>` (no migrations, no seeds) so
  * their own DDL does not collide with the migrated schema.
+ *
+ * WHY no superuser: it is above row level security, so what only works with those rights passes here
+ * and fails on a managed Postgres. The template is migrated by the owner without any scope. In the
+ * clone the sessions of the owner begin with the admin scope, so that suites can seed any
+ * organization; a suite that tests isolation uses `appDatabaseUrl`.
  */
 export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise<IntInfra> {
   const migrate = opts.migrate ?? true;
@@ -62,18 +72,6 @@ export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise
   const admin = new DataSource({ type: 'postgres', url: databaseUrl });
   await admin.initialize();
   try {
-    await admin.query(`
-      DO $$
-      BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'token_svc_app') THEN
-          CREATE ROLE token_svc_app LOGIN PASSWORD 'token_svc_app_test'
-            NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-        END IF;
-      EXCEPTION WHEN duplicate_object OR unique_violation THEN
-        NULL; -- another worker made it at the same moment
-      END
-      $$;
-    `);
     // Re-create the worker DB fresh on every acquire. WITH (FORCE) (postgres 13+)
     // terminates any pool connections the prior suite left open.
     await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
@@ -81,12 +79,11 @@ export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise
       const templateExists = await admin.query<unknown[]>(`SELECT 1 FROM pg_database WHERE datname = $1`, [templateName]);
       if (templateExists.length === 0) {
         await admin.query(`CREATE DATABASE "${templateName}"`);
+        await prepare(databaseUrl, templateName);
         // Migrate the template once. In-worker the jest resolver maps the
         // '../../src/migrations/index.js' specifier to the .ts source; transaction:
         // 'each' is required because some migrations use CREATE INDEX CONCURRENTLY.
-        const templateUrl = new URL(databaseUrl);
-        templateUrl.pathname = `/${templateName}`;
-        const tmpl = new DataSource({ type: 'postgres', url: templateUrl.toString(), migrations: MIGRATIONS, migrationsTransactionMode: 'each' });
+        const tmpl = new DataSource({ type: 'postgres', url: urlAs(databaseUrl, OWNER, templateName), migrations: MIGRATIONS, migrationsTransactionMode: 'each' });
         await tmpl.initialize();
         await tmpl.runMigrations({ transaction: 'each' });
         await tmpl.destroy();
@@ -95,20 +92,19 @@ export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise
       // has no open connections — only this worker touches it, serially — so the
       // clone never contends.
       await admin.query(`CREATE DATABASE "${dbName}" TEMPLATE "${templateName}"`);
+      await admin.query(`ALTER ROLE ${OWNER.name} IN DATABASE "${dbName}" SET app.scope = 'admin'`);
     } else {
       // Bare, empty database for suites that install their own schema.
       await admin.query(`CREATE DATABASE "${dbName}"`);
     }
+    // The rights in a database do not come with a clone of it.
+    await prepare(databaseUrl, dbName);
   } finally {
     await admin.destroy();
   }
 
-  const workerUrl = new URL(databaseUrl);
-  workerUrl.pathname = `/${dbName}`;
-
-  const appWorkerUrl = new URL(workerUrl.toString());
-  appWorkerUrl.username = 'token_svc_app';
-  appWorkerUrl.password = 'token_svc_app_test';
+  const superuserUrl = new URL(databaseUrl);
+  superuserUrl.pathname = `/${dbName}`;
 
   const redis = new URL(redisUrl);
   redis.pathname = `/${workerId}`;
@@ -122,5 +118,22 @@ export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise
     flushClient.disconnect();
   }
 
-  return { databaseUrl: workerUrl.toString(), appDatabaseUrl: appWorkerUrl.toString(), redisUrl: workerRedisUrl };
+  return {
+    databaseUrl: urlAs(databaseUrl, OWNER, dbName),
+    appDatabaseUrl: urlAs(databaseUrl, RUNTIME, dbName),
+    superuserUrl: superuserUrl.toString(),
+    redisUrl: workerRedisUrl,
+  };
+}
+
+async function prepare(superuserUrl: string, database: string): Promise<void> {
+  const url = new URL(superuserUrl);
+  url.pathname = `/${database}`;
+  const db = new DataSource({ type: 'postgres', url: url.toString() });
+  await db.initialize();
+  try {
+    await grantPlainRoles(db);
+  } finally {
+    await db.destroy();
+  }
 }

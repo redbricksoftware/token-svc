@@ -70,7 +70,7 @@ describe('PostgreSQL Row-Level Security enforcement (token_svc_app NOBYPASSRLS)'
     await ownerDs?.destroy();
   });
 
-  it('connects as a NOSUPERUSER NOBYPASSRLS role and forces RLS on all 37 managed tables', async () => {
+  it('connects as a NOSUPERUSER NOBYPASSRLS role and forces RLS on all managed tables', async () => {
     const [role] = await appDs.query<Array<{ rolsuper: boolean; rolbypassrls: boolean }>>(
       `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`,
     );
@@ -151,5 +151,38 @@ describe('PostgreSQL Row-Level Security enforcement (token_svc_app NOBYPASSRLS)'
       if (r.kind === 'C') expect(r.names).toEqual(['child-a']);
       if (r.kind === 'N') expect(r.names).toEqual([]);
     }
+  });
+
+  describe('what the connection of the runtime role can do about the owner', () => {
+    const asRuntime = <T>(fn: (q: (sql: string, params?: unknown[]) => Promise<T[]>) => Promise<unknown>) =>
+      runUnauthenticated(() => appDs.transaction((em) => fn((sql, params) => em.query(sql, params))));
+
+    it('does not see the keys or the hierarchy without a scope, whatever setting it invents', async () => {
+      await asRuntime(async (q) => {
+        for (const [name, value] of [['app.scope', 'owner'], ['app.owner', 'true'], ['app.org_id', orgParentA], ['row_security', 'on']]) {
+          await q(`SELECT set_config($1, $2, true)`, [name, value]);
+        }
+        expect(await q(`SELECT id FROM api_keys`)).toEqual([]);
+        expect(await q(`SELECT 1 FROM org_hierarchy_closures`)).toEqual([]);
+        expect(await q(`UPDATE api_keys SET key_digest = 'mine' RETURNING id`)).toEqual([[], 0]);
+      });
+    });
+
+    it.each(['SET ROLE token_svc_owner', 'SET SESSION AUTHORIZATION token_svc_owner', 'ALTER TABLE api_keys NO FORCE ROW LEVEL SECURITY', 'ALTER POLICY api_keys_owner_select ON api_keys TO PUBLIC', 'CREATE POLICY mine ON api_keys USING (true)', 'GRANT token_svc_owner TO token_svc_app', 'SET LOCAL row_security = off; SELECT * FROM api_keys'])(
+      'is refused: %s',
+      async (sql) => {
+        await expect(asRuntime((q) => q(sql))).rejects.toMatchObject({ code: '42501' });
+      },
+    );
+
+    it('cannot put a temporary table in the place of one that the functions of the owner read', async () => {
+      await asRuntime(async (q) => {
+        await q(`CREATE TEMP TABLE org_hierarchy_closures (ancestor_org_id uuid, descendant_org_id uuid, depth int) ON COMMIT DROP`);
+        await q(`INSERT INTO pg_temp.org_hierarchy_closures VALUES ($1, $2, 1)`, [orgParentA, orgTenantB]);
+        await q(`GRANT ALL ON pg_temp.org_hierarchy_closures TO PUBLIC`);
+        await q(`SELECT set_config('app.scope', 'org_subtree', true), set_config('app.org_id', $1, true)`, [orgParentA]);
+        expect(await q(`SELECT name FROM organizations ORDER BY name`)).toEqual([{ name: 'Child A' }, { name: 'Parent A' }]);
+      });
+    });
   });
 });
