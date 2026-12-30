@@ -1,5 +1,6 @@
 import { MeterCapWindowENUM, WebhookEventTypeENUM } from '@redbricksoftware/token-svc-sdk/types';
 import type { Queue } from 'bullmq';
+import type { Redis } from 'ioredis';
 import type { DataSource } from 'typeorm';
 import type { MeterCapService } from '../../meters/services/meter-cap.service.js';
 import { MeterThresholdEvaluatorService } from './meter-threshold-evaluator.service.js';
@@ -34,6 +35,7 @@ describe('MeterThresholdEvaluatorService', () => {
       capService as unknown as MeterCapService,
       jobs as unknown as Queue,
       ds as unknown as DataSource,
+      {} as Redis,
     );
 
     await svc.evaluate({ orgId: 'o1', meterSlug: 'outcomes', occurredAt: '2026-12-25T00:00:00Z' });

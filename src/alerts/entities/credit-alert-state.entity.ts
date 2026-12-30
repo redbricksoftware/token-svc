@@ -31,6 +31,8 @@ export class CreditAlertState {
   @Column({ name: 'delivered_at', type: 'timestamptz', nullable: true }) deliveredAt!: Date | null;
   /** Who has the email already. */
   @Column({ name: 'emailed_to', type: 'text', array: true, default: () => "'{}'" }) emailedTo!: string[];
+  /** When a sweep last took it, as long as it is undelivered. */
+  @Column({ name: 'swept_at', type: 'timestamptz', nullable: true }) sweptAt!: Date | null;
   /** When the webhook of the org took it, if the org has one. */
   @Column({ name: 'webhook_delivered_at', type: 'timestamptz', nullable: true }) webhookDeliveredAt!: Date | null;
 

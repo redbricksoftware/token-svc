@@ -21,6 +21,7 @@ import { ValueChecks1700000000019 } from './1700000000019-value-checks.js';
 import { UsageBalanceIndex1700000000020 } from './1700000000020-usage-balance-index.js';
 import { UndeliveredAlertsIndex1700000000021 } from './1700000000021-undelivered-alerts-index.js';
 import { OwnerPolicies1700000000022 } from './1700000000022-owner-policies.js';
+import { AlertSweepTurns1700000000023 } from './1700000000023-alert-sweep-turns.js';
 
 export const MIGRATIONS = [
   InitialSchema1700000000000,
@@ -46,4 +47,5 @@ export const MIGRATIONS = [
   UsageBalanceIndex1700000000020,
   UndeliveredAlertsIndex1700000000021,
   OwnerPolicies1700000000022,
+  AlertSweepTurns1700000000023,
 ];

@@ -92,6 +92,7 @@ What it means: everyone with an admin key can make this service send signed `POS
 | `1700000000020-usage-balance-index` | `usage_events_org_time_credits_idx`, in place of `usage_events_org_time_idx` |
 | `1700000000021-undelivered-alerts-index` | `credit_alert_state_undelivered_idx` |
 | `1700000000022-owner-policies` | Policies for the owner of the tables, so that it needs no superuser rights and no `BYPASSRLS` |
+| `1700000000023-alert-sweep-turns` | `swept_at` on the alert states, `meter_alert_state_undelivered_idx` |
 
 ### Database roles
 

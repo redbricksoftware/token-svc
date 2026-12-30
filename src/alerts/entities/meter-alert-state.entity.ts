@@ -45,4 +45,6 @@ export class MeterAlertState {
 
   /** Who has the email already. */
   @Column({ name: 'emailed_to', type: 'text', array: true, default: () => "'{}'" }) emailedTo!: string[];
+  /** When a sweep last took it, as long as it is undelivered. */
+  @Column({ name: 'swept_at', type: 'timestamptz', nullable: true }) sweptAt!: Date | null;
 }

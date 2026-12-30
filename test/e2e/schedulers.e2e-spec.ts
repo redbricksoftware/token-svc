@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import supertestFn from 'supertest';
 import { DataSource } from 'typeorm';
 import { CreditThresholdEvaluatorService } from '../../src/alerts/services/credit-threshold-evaluator.service.js';
+import { MeterThresholdEvaluatorService } from '../../src/alerts/services/meter-threshold-evaluator.service.js';
 import { AppModule } from '../../src/app.module.js';
 import { BillingExportCron } from '../../src/billing-export/schedulers/billing-export-cron.js';
 import { StartupReconcilerService } from '../../src/billing-export/services/startup-reconciler.service.js';
@@ -111,6 +112,14 @@ describe('scheduled jobs across organizations (e2e)', () => {
     await sql(`INSERT INTO credit_alert_state (org_id, period_key, threshold_kind, spent_credits, allotment_credits) VALUES ($1, '2026-07', 'PCT_80', 80, 100)`, [orgId]);
     await app.get(CreditThresholdEvaluatorService).reconcileUndeliveredCron();
     const emailedTo = await until(async () => (await sql<{ emailed_to: string[]; delivered_at: Date | null }>(`SELECT emailed_to, delivered_at FROM credit_alert_state WHERE org_id = $1`, [orgId])).find((r) => r.delivered_at)?.emailed_to);
+    expect(emailedTo).toEqual(['ops@example.com']);
+  });
+
+  it('the sweep of meter alerts does so too', async () => {
+    const [{ id }] = await sql<{ id: string }>(`INSERT INTO org_meter_caps (org_id, meter_slug, "window", hard_cap_micro) VALUES ($1, 'calls', 'MONTH', 10) RETURNING id`, [orgId]);
+    await sql(`INSERT INTO meter_alert_state (org_id, cap_id, window_key, threshold_kind, meter_slug, used_micro, limit_micro) VALUES ($1, $2, '2026-07', 'HARD_CAP', 'calls', 10, 10)`, [orgId, id]);
+    await app.get(MeterThresholdEvaluatorService).reconcileUndeliveredCron();
+    const emailedTo = await until(async () => (await sql<{ emailed_to: string[]; delivered_at: Date | null }>(`SELECT emailed_to, delivered_at FROM meter_alert_state WHERE org_id = $1`, [orgId])).find((r) => r.delivered_at)?.emailed_to);
     expect(emailedTo).toEqual(['ops@example.com']);
   });
 

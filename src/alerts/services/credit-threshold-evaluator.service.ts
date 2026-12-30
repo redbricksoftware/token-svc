@@ -17,6 +17,7 @@ import { REDIS_CLIENT } from '../../shared/redis.client.js';
 import { tryAcquireCronLease } from '../../shared/cron-leader.helper.js';
 import { clearFailedJobForRequeue } from '../../shared/reconcile-requeue.helper.js';
 import { OVERAGE_CLOSED } from '../entities/credit-alert-state.entity.js';
+import { takeUndelivered } from '../shared/undelivered.js';
 import { CreditPolicyService } from '../../credit-policy/services/credit-policy.service.js';
 import { CreditGateService } from '../../credit-policy/services/credit-gate.service.js';
 
@@ -38,13 +39,6 @@ interface Fire {
  * Postgres returns integer 1 in a column named "?column?" when RETURNING 1.
  */
 type InsertReturnRow = Record<string, unknown>;
-
-// Flux D Task 16: reconcileUndelivered() bounds — same rationale as
-// ThresholdEvaluatorService's TOKSVC-PERF-006/007 sweep. credit_alert_state
-// rows are never pruned, so the undelivered-only scan is bounded to a
-// recent, meaningful window and capped per tick.
-const RECONCILE_MAX_AGE_DAYS = 35;
-const RECONCILE_BATCH_SIZE = 500;
 
 /** Shape of the raw row returned by the reconcileUndelivered query. */
 interface UndeliveredCreditStateRow {
@@ -260,20 +254,11 @@ export class CreditThresholdEvaluatorService {
    * gets a snapshot on its NEXT fire, so the unbatched path only ever
    * applies to the pre-migration backlog.
    *
-   * Per-row try/catch (final-review FIX-BEFORE-CLOSE): rows are processed
-   * `fired_at ASC`, so a single poison row (unrecognized threshold_kind)
-   * must not abort the loop — every row behind it would otherwise never be
-   * reconciled again.
+   * Per-row try/catch: a single poison row (unrecognized threshold_kind)
+   * must not abort the loop — the rows behind it would lose their turn.
    */
   async reconcileUndelivered(): Promise<void> {
-    const undelivered: UndeliveredCreditStateRow[] = await this.ds.query(
-      `SELECT org_id, period_key, threshold_kind, spent_credits, allotment_credits
-       FROM credit_alert_state
-       WHERE delivered_at IS NULL
-         AND fired_at >= now() - interval '${RECONCILE_MAX_AGE_DAYS} days'
-       ORDER BY fired_at ASC
-       LIMIT ${RECONCILE_BATCH_SIZE}`,
-    );
+    const undelivered = await takeUndelivered<UndeliveredCreditStateRow>(this.ds, 'credit_alert_state');
 
     if (undelivered.length === 0) return;
 
@@ -321,11 +306,8 @@ export class CreditThresholdEvaluatorService {
 
         this.logger.log(`reconcileUndelivered: re-enqueued DELIVER_CREDIT_ALERT org=${row.org_id} period=${row.period_key} kind=${row.threshold_kind}`);
       } catch (err) {
-        // FIX-BEFORE-CLOSE (final review): one poison row (e.g. an
-        // unrecognized threshold_kind from a manual insert or a future
-        // C-workstream kind) must not abort the sweep — rows are processed
-        // `fired_at ASC`, so without this catch every row behind it would
-        // never be reconciled. Count-only log, no row payload (no PII).
+        // One poison row (e.g. an unrecognized threshold_kind from a manual
+        // insert) must not abort the sweep. Count-only log, no row payload (no PII).
         skipped++;
         this.logger.error(`reconcileUndelivered: skipped 1 row after error (${skipped} skipped so far this sweep)`, err instanceof Error ? err.stack : String(err));
       }

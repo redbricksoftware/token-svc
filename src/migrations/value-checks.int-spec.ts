@@ -60,7 +60,7 @@ describe('checks and indexes of the database (int)', () => {
     expect(p).toContain('usage_events_org_time_credits_idx');
   });
 
-  it('finds undelivered credit alerts by an index', async () => {
-    expect(await plan(`SELECT 1 FROM credit_alert_state WHERE delivered_at IS NULL AND fired_at >= now() - interval '35 days' ORDER BY fired_at LIMIT 500`)).toContain('credit_alert_state_undelivered_idx');
+  it.each(['credit_alert_state', 'meter_alert_state'])('finds the undelivered rows of %s by an index', async (table) => {
+    expect(await plan(`SELECT 1 FROM ${table} WHERE delivered_at IS NULL AND fired_at >= now() - interval '35 days' ORDER BY swept_at NULLS FIRST, fired_at LIMIT 500`)).toContain(`${table}_undelivered_idx`);
   });
 });
