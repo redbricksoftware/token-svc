@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { CrossOrgCostSummaryDTO, CrossOrgCostSummaryRowDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { decodeCursor as decodeOpaqueCursor, encodeCursor as encodeOpaqueCursor } from '../../shared/opaque-cursor.helper.js';
+import type { CrossOrgCostSummaryDto, CrossOrgCostSummaryRowDto } from '../dto/cross-org-cost-summary.dto.js';
 
 /**
  * Default page size. 100 orgs covers virtually all current usage; callers can
@@ -61,7 +61,7 @@ export class CrossOrgCostSummaryService {
    *
    * Paginated with an opaque base64url cursor keyed on org_id DESC spend rank.
    */
-  async build(asOf: Date, limitArg?: number, cursor?: string): Promise<CrossOrgCostSummaryDTO> {
+  async build(asOf: Date, limitArg?: number, cursor?: string): Promise<CrossOrgCostSummaryDto> {
     const limit = limitArg != null && Number.isFinite(limitArg) && limitArg > 0 ? Math.min(limitArg, 500) : DEFAULT_LIMIT;
     const from24h = new Date(asOf.getTime() - DAY_MS);
     const from7d = new Date(asOf.getTime() - 7 * DAY_MS);
@@ -139,12 +139,15 @@ export class CrossOrgCostSummaryService {
     const page = hasMore ? raw.slice(0, limit) : raw;
     const nextCursor = hasMore ? encodeCursor(page[page.length - 1].org_id) : null;
 
-    const items: CrossOrgCostSummaryRowDTO[] = page.map((r) => ({
+    const items: CrossOrgCostSummaryRowDto[] = page.map((r) => ({
       orgId: r.org_id,
       cost24hCents: r.spend24h ?? '0',
       cost7dCents: r.spend7d ?? '0',
       events24h: r.events24h ?? '0',
       events7d: r.events7d ?? '0',
+      unknownCostEvents24h: r.unknown24h,
+      unknownCostEvents7d: r.unknown7d,
+      lastEventAt: r.last_event_at.toISOString(),
     }));
 
     return { items, nextCursor, asOf: asOf.toISOString() };

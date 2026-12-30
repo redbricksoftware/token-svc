@@ -274,7 +274,9 @@ export class McpCatalogCreditTools {
     };
     if (input.dryRun) {
       const history = await this.catalog.listPriceHistory(input.modelId);
-      const current = history.items[0] ?? null;
+      // Not simply the first: that can be a price that only begins later.
+      const now = new Date();
+      const current = history.items.find((p) => p.effectiveFrom <= now && (p.effectiveTo === null || p.effectiveTo > now)) ?? null;
       return {
         dryRun: true,
         modelId: input.modelId,

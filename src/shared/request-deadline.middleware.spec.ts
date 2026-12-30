@@ -5,6 +5,7 @@
  * `res.once('finish'/'close', ...)`.
  */
 import { EventEmitter } from 'node:events';
+import { Logger } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { applyRequestDeadlineMiddleware, isAiStreamRoute, isCsvStreamRoute, requestDeadlineMiddleware, resolveRequestDeadlineMs } from './request-deadline.middleware.js';
 
@@ -73,6 +74,15 @@ describe('requestDeadlineMiddleware', () => {
     jest.useRealTimers();
     if (ORIGINAL === undefined) delete process.env.REQUEST_DEADLINE_MS;
     else process.env.REQUEST_DEADLINE_MS = ORIGINAL;
+  });
+
+  it('logs the path without its query, which can hold a signature', () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const req = { path: '/v1/files', method: 'GET', originalUrl: '/v1/files?sig=secret-signature' } as unknown as Request;
+    requestDeadlineMiddleware(req, new FakeResponse() as unknown as Response, jest.fn());
+    jest.advanceTimersByTime(1001);
+    expect(warn).toHaveBeenCalledWith('Request exceeded the 1000ms deadline: GET /v1/files');
+    warn.mockRestore();
   });
 
   it('calls next() immediately and answers 503 if the deadline elapses with no response sent', () => {

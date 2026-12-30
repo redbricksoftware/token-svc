@@ -27,8 +27,10 @@ export class CreditAlertState {
   @PrimaryColumn({ name: 'period_key', type: 'varchar', length: 32 }) periodKey!: string;
   @PrimaryColumn({ name: 'threshold_kind', type: 'varchar', length: 32 }) thresholdKind!: string;
   @CreateDateColumn({ name: 'fired_at', type: 'timestamptz' }) firedAt!: Date;
-  /** When svc took it. */
+  /** When everybody had the email. */
   @Column({ name: 'delivered_at', type: 'timestamptz', nullable: true }) deliveredAt!: Date | null;
+  /** Who has the email already. */
+  @Column({ name: 'emailed_to', type: 'text', array: true, default: () => "'{}'" }) emailedTo!: string[];
   /** When the webhook of the org took it, if the org has one. */
   @Column({ name: 'webhook_delivered_at', type: 'timestamptz', nullable: true }) webhookDeliveredAt!: Date | null;
 

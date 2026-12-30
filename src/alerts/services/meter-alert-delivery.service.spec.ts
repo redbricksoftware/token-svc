@@ -63,7 +63,7 @@ describe('MeterAlertDeliveryService', () => {
         subject: '[token-svc] 75% threshold reached for outcomes (Acme)',
       }),
     );
-    expect(stateRepo.update).toHaveBeenCalledTimes(2);
+    expect(stateRepo.update).toHaveBeenCalledTimes(3); // the email, delivered, and the webhook
   });
 
   it('sends email and stamps deliveredAt even when webhook delivery fails, and skips email on retry', async () => {
@@ -110,7 +110,7 @@ describe('MeterAlertDeliveryService', () => {
 
     await expect(svc.deliver(job, 1)).rejects.toThrow('webhook down');
     expect(mail.send).toHaveBeenCalledTimes(1);
-    expect(stateRepo.update).toHaveBeenCalledTimes(1);
+    expect(stateRepo.update).toHaveBeenCalledTimes(2); // who has the email, and that it is delivered
     expect(stateRepo.update).toHaveBeenCalledWith(
       { orgId: 'org-1', capId: 'cap-1', windowKey: '2026-12', thresholdKind: 'PCT_75' },
       { deliveredAt: expect.any(Date) },

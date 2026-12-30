@@ -132,7 +132,7 @@ describe('CreditAlertDeliveryService', () => {
 
     await expect(svc.deliver(job, 1)).rejects.toThrow('webhook 503');
     expect(mail.send).toHaveBeenCalledTimes(1);
-    expect(stateRepo.update).toHaveBeenCalledTimes(1);
+    expect(stateRepo.update).toHaveBeenCalledTimes(2); // who has the email, and that it is delivered
     expect(stateRepo.update).toHaveBeenCalledWith(
       { orgId: 'org-1', periodKey: '2026-06', thresholdKind: 'PCT_80' },
       { deliveredAt: expect.any(Date) },

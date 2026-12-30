@@ -5,7 +5,8 @@ import { ModelPrice } from '../../catalog/entities/model-price.entity.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
 
 @Entity({ name: 'usage_events' })
-@Index('usage_events_org_time_idx', ['orgId', 'occurredAt'])
+// TypeORM cannot name the included columns; see migration 1700000000020.
+@Index('usage_events_org_time_credits_idx', ['orgId', 'occurredAt'])
 export class UsageEvent {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ name: 'org_id', type: 'uuid' }) orgId!: string;

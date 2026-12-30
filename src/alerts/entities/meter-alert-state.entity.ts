@@ -42,4 +42,7 @@ export class MeterAlertState {
 
   @Column({ name: 'delivered_at', type: 'timestamptz', nullable: true })
   deliveredAt!: Date | null;
+
+  /** Who has the email already. */
+  @Column({ name: 'emailed_to', type: 'text', array: true, default: () => "'{}'" }) emailedTo!: string[];
 }

@@ -1,9 +1,9 @@
 import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiOkResponse, ApiOperation, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import type { CrossOrgCostSummaryDTO } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
+import { CrossOrgCostSummaryDto } from '../dto/cross-org-cost-summary.dto.js';
 import { CrossOrgCostSummaryService } from '../services/cross-org-cost-summary.service.js';
 
 @ApiTags('admin · cost')
@@ -25,7 +25,8 @@ export class AdminCrossOrgCostController {
   @ApiQuery({ name: 'asOf', required: false, type: String, description: 'ISO-8601 snapshot time; defaults to now' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Page size (default 100, max 500)' })
   @ApiQuery({ name: 'cursor', required: false, type: String, description: 'Opaque cursor from previous response nextCursor' })
-  async getSummary(@Query('asOf') asOf?: string, @Query('limit') limitStr?: string, @Query('cursor') cursor?: string): Promise<CrossOrgCostSummaryDTO> {
+  @ApiOkResponse({ type: CrossOrgCostSummaryDto })
+  async getSummary(@Query('asOf') asOf?: string, @Query('limit') limitStr?: string, @Query('cursor') cursor?: string): Promise<CrossOrgCostSummaryDto> {
     const at = asOf ? new Date(asOf) : new Date();
     if (Number.isNaN(at.getTime())) throw new BadRequestException('asOf must be ISO-8601');
 

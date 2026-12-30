@@ -326,6 +326,27 @@ describe('BillingDeliveryService (int)', () => {
     expect(row!.last_error).toBeNull();
   });
 
+  it('in production: goes to a private host only while the operator lists it', async () => {
+    const before = { env: process.env.NODE_ENV, url: process.env.PUBLIC_BASE_URL };
+    process.env.NODE_ENV = 'production';
+    process.env.PUBLIC_BASE_URL = 'https://usage.example.com';
+    try {
+      orgId = await insertOrg();
+      runId = await insertRun({ totalCostCents: 0, eventCount: 0 });
+      await seedValidHash({ totalCents: 0, eventCount: 0 });
+      await expect(svc.deliver(jobFor())).rejects.toThrow('billingWebhookUrl: host not allowed');
+      expect(captured).toHaveLength(0);
+      process.env.WEBHOOK_ALLOWED_HOSTS = `127.0.0.1:${serverPort}`;
+      await svc.deliver(jobFor());
+      expect(captured).toHaveLength(1);
+    } finally {
+      process.env.NODE_ENV = before.env;
+      if (before.url === undefined) delete process.env.PUBLIC_BASE_URL;
+      else process.env.PUBLIC_BASE_URL = before.url;
+      delete process.env.WEBHOOK_ALLOWED_HOSTS;
+    }
+  });
+
   it('5xx response → throws and row remains pending', async () => {
     orgId = await insertOrg();
     runId = await insertRun({ totalCostCents: 0, eventCount: 0 });

@@ -22,6 +22,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { Agent, fetch as undiciFetchImpl } from 'undici';
 import ipaddr from 'ipaddr.js';
 import { isBlockedIp, normalizeNumericHost } from './network/index.js';
+import { type AllowedHost, findAllowedHost, isBlockedForAllowedHost } from './network/allowedHosts.js';
 import { isDeployedEnv } from './config/isDeployedEnv.js';
 
 /**
@@ -96,6 +97,14 @@ export class SsrfPolicyError extends Error {
   }
 }
 
+export interface PinnedOptions {
+  /**
+   * Hosts that may be on a private network. Only for the webhooks of organizations, whose list the
+   * operator sets. With it, even when it is empty, http is refused for every host that is not on it.
+   */
+  allowedHosts?: readonly AllowedHost[];
+}
+
 interface PinnedTarget {
   url: string;
   addresses: ReadonlyArray<{ address: string; family: number }>;
@@ -105,7 +114,7 @@ interface PinnedTarget {
  * Resolve + validate a URL ONCE, returning the validated addresses to pin to.
  * Exported for unit testing in isolation.
  */
-export async function resolveAndValidatePinnedTarget(rawUrl: string, field = 'url'): Promise<PinnedTarget> {
+export async function resolveAndValidatePinnedTarget(rawUrl: string, field = 'url', options: PinnedOptions = {}): Promise<PinnedTarget> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -118,7 +127,10 @@ export async function resolveAndValidatePinnedTarget(rawUrl: string, field = 'ur
   let hostname = parsed.hostname.toLowerCase();
   // strip IPv6 brackets that URL leaves on .hostname for [::1]
   if (hostname.startsWith('[') && hostname.endsWith(']')) hostname = hostname.slice(1, -1);
-  if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === 'localhost.localdomain') {
+  const listed = options.allowedHosts && findAllowedHost(parsed, options.allowedHosts);
+  if (options.allowedHosts && !listed && parsed.protocol !== 'https:') throw new SsrfPolicyError(`${field}: host not allowed`);
+  const isRefused = listed ? (address: string) => isBlockedForAllowedHost(address, listed) : isBlockedIp;
+  if (!listed && (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === 'localhost.localdomain')) {
     throw new SsrfPolicyError(`${field}: host not allowed`);
   }
 
@@ -126,7 +138,7 @@ export async function resolveAndValidatePinnedTarget(rawUrl: string, field = 'ur
 
   // Literal IP: validate directly, no DNS — no second-resolution window.
   if (ipaddr.isValid(normalized)) {
-    if (isBlockedIp(normalized)) throw new SsrfPolicyError(`${field}: host not allowed`);
+    if (isRefused(normalized)) throw new SsrfPolicyError(`${field}: host not allowed`);
     const family = ipaddr.parse(normalized).kind() === 'ipv6' ? 6 : 4;
     return { url: rawUrl, addresses: [{ address: normalized, family }] };
   }
@@ -140,7 +152,7 @@ export async function resolveAndValidatePinnedTarget(rawUrl: string, field = 'ur
   }
   if (results.length === 0) throw new SsrfPolicyError(`${field}: host not allowed`);
   for (const { address } of results) {
-    if (isBlockedIp(address)) throw new SsrfPolicyError(`${field}: host not allowed`);
+    if (isRefused(address)) throw new SsrfPolicyError(`${field}: host not allowed`);
   }
   return { url: rawUrl, addresses: results };
 }
@@ -176,7 +188,7 @@ function buildPinnedAgent(addresses: ReadonlyArray<{ address: string; family: nu
  * pinning. Mirrors svc's `allowPrivateTargets` gate on
  * `svc/src/shared/network/fetchPinned.ts`.
  */
-export async function fetchPinned<T>(rawUrl: string, init: RequestInit, consume: (resp: Response) => Promise<T>, field = 'url'): Promise<T> {
+export async function fetchPinned<T>(rawUrl: string, init: RequestInit, consume: (resp: Response) => Promise<T>, field = 'url', options: PinnedOptions = {}): Promise<T> {
   // e2e loopback relaxation — mirrors the existing assertWebhookTargetAllowed gate.
   // Gated on !isDeployedEnv() so the flag is inert in production/staging even
   // if set (SEV-M1).
@@ -184,7 +196,7 @@ export async function fetchPinned<T>(rawUrl: string, init: RequestInit, consume:
     const resp = await fetch(rawUrl, { ...init, redirect: 'error' });
     return consume(resp);
   }
-  const { url, addresses } = await resolveAndValidatePinnedTarget(rawUrl, field);
+  const { url, addresses } = await resolveAndValidatePinnedTarget(rawUrl, field, options);
   const agent = buildPinnedAgent(addresses);
   try {
     // pinnedFetch (undici's own fetch) — NOT the global fetch — so the dispatcher

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import { USAGE_BY_METADATA_DEFAULT_LIMIT, type UsageByMetadataQueryDto, type UsageByMetadataResponseDto, type UsageSumsDto } from '../dto/usage-by-metadata.dto.js';
 import type {
   DailyUsageRollupResponseDTO,
   OrgBillingModeENUM,
@@ -12,6 +13,23 @@ const LLM_SLUG = 'COALESCE(l.slug, e.uncatalogued_llm)';
 const MODEL_SLUG = 'COALESCE(m.slug, e.uncatalogued_model)';
 const COST_SQL = 'COALESCE(SUM(e.cost_cents), 0)';
 const UNKNOWN_COST_SQL = 'COUNT(*) FILTER (WHERE e.cost_cents IS NULL)';
+
+/** The value under a key, given as a parameter, if it is text, a number or a boolean. */
+const scalar = (param: string) =>
+  `CASE WHEN jsonb_typeof(e.metadata -> ${param}::text) IN ('string', 'number', 'boolean') THEN e.metadata ->> ${param}::text END`;
+
+interface MetadataGroupRow {
+  kind: 'item' | 'keyed' | 'unkeyed';
+  value: string | null;
+  vendor: string | null;
+  model: string | null;
+  distinct_count: string | null;
+  group_count: string;
+  total_cost_cents: string;
+  total_credits_micro: string;
+  event_count: string;
+  unknown_cost_event_count: string;
+}
 
 @Injectable()
 export class UsageAggregationService {
@@ -172,5 +190,82 @@ export class UsageAggregationService {
     }
 
     return response;
+  }
+
+  /**
+   * Usage by the value under a metadata key. One statement, so that the items and the totals are of the
+   * same moment. Everything from the request is a parameter.
+   *
+   * There is no index for the keys: which ones there are is up to whoever records the usage. The events
+   * of the organization in the window are found by usage_events_org_time_credits_idx and then read.
+   */
+  async getByMetadata(orgId: string, query: UsageByMetadataQueryDto): Promise<UsageByMetadataResponseDto> {
+    const { key, from, to, distinctKey, filterKey, filterValue, splitBy } = query;
+    const limit = query.limit ?? USAGE_BY_METADATA_DEFAULT_LIMIT;
+    const params: unknown[] = [orgId, new Date(from), new Date(to), key, limit];
+    const bind = (value: unknown) => `$${params.push(value)}`;
+    const distinct = distinctKey === undefined ? 'NULL::text' : scalar(bind(distinctKey));
+    const filter = filterKey === undefined ? '' : `AND ${scalar(bind(filterKey))} = ${bind(filterValue)}::text`;
+    const byModel = splitBy === 'MODEL';
+
+    const rows: MetadataGroupRow[] = await this.ds.query(
+      `WITH grouped AS MATERIALIZED (
+         SELECT ev.value, ev.vendor, ev.model,
+                COUNT(DISTINCT ev.counted) AS distinct_count,
+                COALESCE(SUM(ev.cost_cents), 0) AS cost,
+                SUM(ev.credits_charged_micro) AS credits,
+                COUNT(*) AS events,
+                COUNT(*) FILTER (WHERE ev.cost_cents IS NULL) AS unknown
+         FROM (
+           SELECT ${scalar('$4')} AS value,
+                  ${byModel ? LLM_SLUG : 'NULL::text'} AS vendor,
+                  ${byModel ? MODEL_SLUG : 'NULL::text'} AS model,
+                  ${distinct} AS counted,
+                  e.cost_cents, e.credits_charged_micro
+           FROM usage_events e
+           ${byModel ? 'LEFT JOIN models m ON m.id = e.model_id LEFT JOIN llms l ON l.id = m.llm_id' : ''}
+           WHERE e.org_id = $1 AND e.occurred_at >= $2 AND e.occurred_at < $3 ${filter}
+         ) ev
+         GROUP BY ev.value, ev.vendor, ev.model
+       ), top AS (
+         SELECT *, ROW_NUMBER() OVER (ORDER BY credits DESC, cost DESC, value COLLATE "C", vendor COLLATE "C", model COLLATE "C") AS place
+         FROM grouped WHERE value IS NOT NULL
+         ORDER BY place LIMIT $5
+       )
+       SELECT 'item' AS kind, value, vendor, model, distinct_count::text, '1' AS group_count, cost::text AS total_cost_cents,
+              credits::text AS total_credits_micro, events::text AS event_count, unknown::text AS unknown_cost_event_count, place
+       FROM top
+       UNION ALL
+       SELECT CASE WHEN value IS NULL THEN 'unkeyed' ELSE 'keyed' END, NULL, NULL, NULL, NULL, COUNT(*)::text, SUM(cost)::text,
+              SUM(credits)::text, SUM(events)::text, SUM(unknown)::text, NULL
+       FROM grouped GROUP BY value IS NULL
+       ORDER BY place`,
+      params,
+    );
+
+    const sums = (r: MetadataGroupRow | undefined): UsageSumsDto => ({
+      totalCostCents: r?.total_cost_cents ?? '0',
+      totalCreditsMicro: r?.total_credits_micro ?? '0',
+      eventCount: r?.event_count ?? '0',
+      unknownCostEventCount: r?.unknown_cost_event_count ?? '0',
+    });
+    const keyed = rows.find((r) => r.kind === 'keyed');
+    return {
+      key,
+      from,
+      to,
+      limit,
+      items: rows
+        .filter((r) => r.kind === 'item')
+        .map((r) => ({
+          value: r.value!,
+          vendor: r.vendor,
+          model: r.model,
+          ...sums(r),
+          distinctCount: distinctKey === undefined ? null : r.distinct_count,
+        })),
+      totals: { groupCount: keyed?.group_count ?? '0', ...sums(keyed) },
+      withoutKey: sums(rows.find((r) => r.kind === 'unkeyed')),
+    };
   }
 }

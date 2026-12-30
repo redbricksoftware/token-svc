@@ -1,5 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { UpdateOrgWebhooksSchema } from '../../ai/tools/mcp-orgs-ops.tools.js';
 import { UpdateWebhooksDto } from './update-webhooks.dto.js';
 
 async function errorsFor(obj: Record<string, unknown>) {
@@ -85,6 +86,45 @@ describe('UpdateWebhooksDto — WEBHOOK_URL_POLICY_RELAXED runtime evaluation', 
     process.env.NODE_ENV = 'development';
     const errors = await errorsFor({ alertWebhookUrl: 'http://localhost:3000/webhooks/token-svc/org/alert' });
     expect(errors.some((e) => e.property === 'alertWebhookUrl')).toBe(true);
+  });
+});
+
+describe('UpdateWebhooksDto and the MCP tool — WEBHOOK_ALLOWED_HOSTS', () => {
+  const before = { hosts: process.env.WEBHOOK_ALLOWED_HOSTS, env: process.env.NODE_ENV };
+  beforeEach(() => {
+    process.env.NODE_ENV = 'production';
+    process.env.WEBHOOK_ALLOWED_HOSTS = 'app:3000,10.0.0.5';
+  });
+  afterEach(() => {
+    for (const [name, value] of [['WEBHOOK_ALLOWED_HOSTS', before.hosts], ['NODE_ENV', before.env]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  const ORG = '01900000-0000-7000-8000-000000000301';
+  const accepted = async (field: 'alertWebhookUrl' | 'billingWebhookUrl', url: string) => {
+    const byRoute = (await errorsFor({ [field]: url })).length === 0;
+    expect(UpdateOrgWebhooksSchema.safeParse({ orgId: ORG, [field]: url }).success).toBe(byRoute);
+    return byRoute;
+  };
+
+  it.each(['http://app:3000/hook', 'https://app:3000/hook', 'http://10.0.0.5/hook', 'https://hook.example.com/x'])('accepts %s in production', async (url) => {
+    expect(await accepted('alertWebhookUrl', url)).toBe(true);
+    expect(await accepted('billingWebhookUrl', url)).toBe(true);
+  });
+
+  it.each([
+    'http://app:3001/hook', 'http://app/hook', 'http://10.0.0.6/hook', 'https://10.0.0.6/hook', 'http://hook.example.com/x', 'http://u:p@app:3000/', 'ftp://app:3000/',
+    'http://169.254.169.254/latest', 'https://localhost/', 'app:3000', ' http://app:3000/',
+  ])('refuses %s', async (url) => {
+    expect(await accepted('alertWebhookUrl', url)).toBe(false);
+    expect(await accepted('billingWebhookUrl', url)).toBe(false);
+  });
+
+  it('accepts no private host without a list, and says how to allow one', async () => {
+    delete process.env.WEBHOOK_ALLOWED_HOSTS;
+    const [error] = await errorsFor({ alertWebhookUrl: 'http://app:3000/hook' });
+    expect(Object.values(error.constraints!)).toEqual([expect.stringContaining('WEBHOOK_ALLOWED_HOSTS')]);
   });
 });
 

@@ -26,6 +26,9 @@ interface CrossOrgCostRow {
   cost7dCents: string;
   events24h: string;
   events7d: string;
+  unknownCostEvents24h: string;
+  unknownCostEvents7d: string;
+  lastEventAt: string;
 }
 interface CrossOrgSummaryResponse {
   items: CrossOrgCostRow[];
@@ -53,12 +56,12 @@ describe('GET /v1/admin/cost/cross-org-summary (e2e)', () => {
       ),
     );
   }
-  async function seedEvent(orgId: string, occurredAt: Date, costCents: number): Promise<void> {
+  async function seedEvent(orgId: string, occurredAt: Date, costCents: number | null): Promise<void> {
     await runAsAdmin(() =>
       ds.query(
         `INSERT INTO usage_events (org_id, billing_org_id, occurred_at, name, model_id, model_price_id, cost_cents)
          VALUES ($1, $1, $2, 'e2e', $3, $4, $5)`,
-        [orgId, occurredAt, price.modelId, price.modelPriceId, costCents],
+        [orgId, occurredAt, price.modelId, costCents === null ? null : price.modelPriceId, costCents],
       ),
     );
   }
@@ -163,5 +166,23 @@ describe('GET /v1/admin/cost/cross-org-summary (e2e)', () => {
 
     const res = await server.get(`/v1/admin/cost/cross-org-summary?asOf=${asOf.toISOString()}`).set('X-Admin-Key', adminKey).expect(200);
     expect(jsonBody<CrossOrgSummaryResponse>(res).items).toEqual([expect.objectContaining({ orgId: orgC, cost24hCents: '42', events24h: '1', cost7dCents: '42', events7d: '1' })]);
+  });
+
+  it('counts the events whose cost is unknown on each page, and has the time of the last event', async () => {
+    const [orgD, orgE] = ['00000000-0000-0000-0000-00000000000d', '00000000-0000-0000-0000-00000000000e'];
+    const asOf = new Date('2026-08-15T10:30:00.000Z');
+    const before = (hours: number): Date => new Date(asOf.getTime() - hours * HOUR_MS);
+    await seedOrg(orgD, 'Org D');
+    await seedOrg(orgE, 'Org E');
+    await seedEvent(orgD, before(1), 42);
+    await seedEvent(orgD, before(2), null);
+    await seedEvent(orgE, before(3), null);
+    await seedEvent(orgE, before(50), null);
+
+    const page = async (cursor = '') => jsonBody<CrossOrgSummaryResponse>(await server.get(`/v1/admin/cost/cross-org-summary?asOf=${asOf.toISOString()}&limit=1${cursor}`).set('X-Admin-Key', adminKey).expect(200));
+    const first = await page();
+    expect(first.items).toEqual([expect.objectContaining({ orgId: orgD, cost24hCents: '42', unknownCostEvents24h: '1', unknownCostEvents7d: '1', lastEventAt: before(1).toISOString() })]);
+    const second = await page(`&cursor=${first.nextCursor!}`);
+    expect(second.items).toEqual([expect.objectContaining({ orgId: orgE, cost24hCents: '0', unknownCostEvents24h: '1', unknownCostEvents7d: '2', lastEventAt: before(3).toISOString() })]);
   });
 });

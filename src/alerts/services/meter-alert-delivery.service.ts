@@ -9,6 +9,7 @@ import { MailService } from '../../notifications/mail.service.js';
 import { safeOrgName } from '../../notifications/safe-mail-text.helper.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
 import { MeterAlertState } from '../entities/meter-alert-state.entity.js';
+import { mailOutstanding } from '../shared/alert-email.js';
 import { WebhookDeliveriesService } from './webhook-deliveries.service.js';
 
 export function deriveMeterAlertEventId(orgId: string, capId: string, windowKey: string, thresholdKind: string): string {
@@ -59,20 +60,18 @@ export class MeterAlertDeliveryService {
     };
     const state = await this.stateRepo.findOne({ where: key });
 
+    let mailError: Error | null = null;
     if (state?.deliveredAt == null) {
-      if (org.emailRecipients.length > 0) {
-        const { title, text } = this.composeMessage(job, safeOrgName(org.name), usedDecimal, limitDecimal);
-        for (const to of org.emailRecipients) {
-          try {
-            await this.mail.send({ to, subject: title, body: text });
-          } catch (err) {
-            this.logger.warn(
-              `Meter alert email failed: org=${job.orgId} meter=${job.meterSlug} kind=${job.thresholdKind} attempt=${attempt}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-        }
-      }
-      await this.stateRepo.update(key, { deliveredAt: new Date() });
+      const { title, text } = this.composeMessage(job, safeOrgName(org.name), usedDecimal, limitDecimal);
+      mailError = await mailOutstanding(
+        this.mail,
+        org.emailRecipients,
+        state?.emailedTo ?? [],
+        { subject: title, body: text },
+        (emailedTo) => this.stateRepo.update(key, { emailedTo }),
+        (reason) => this.logger.warn(`Meter alert email failed: org=${job.orgId} meter=${job.meterSlug} kind=${job.thresholdKind} attempt=${attempt}: ${reason}`),
+      );
+      if (!mailError) await this.stateRepo.update(key, { deliveredAt: new Date() });
     }
 
     if (org.alertWebhookUrl && state?.webhookDeliveredAt == null) {
@@ -87,6 +86,7 @@ export class MeterAlertDeliveryService {
       await this.stateRepo.update(key, { webhookDeliveredAt: new Date() });
     }
 
+    if (mailError) throw mailError;
     this.logger.log(
       `Meter alert delivered: org=${job.orgId} meter=${job.meterSlug} window=${job.windowKey} kind=${job.thresholdKind} attempt=${attempt}`,
     );

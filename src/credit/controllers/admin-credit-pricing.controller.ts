@@ -19,7 +19,6 @@ import {
   CreditRateCardStatusENUM,
   type CreditRateCardDTO,
   type CreditRateCardMarginReadoutDTO,
-  type CreditReconciliationResponseDTO,
   type PageResultDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
 import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
@@ -33,7 +32,7 @@ import {
 import { SetPegDTO } from '../dto/set-peg.dto.js';
 import { CreditPricingService } from '../services/credit-pricing.service.js';
 import { CreditRateCardService } from '../services/credit-rate-card.service.js';
-import { CreditReconService } from '../services/credit-recon.service.js';
+import { CreditReconService, type CreditReconciliationWithUnknownCostDTO } from '../services/credit-recon.service.js';
 
 @ApiTags('admin · credit pricing')
 @ApiSecurity('adminKey')
@@ -129,7 +128,7 @@ export class AdminCreditPricingController {
   }
 
   @Get('reconciliation')
-  @ApiOperation({ summary: 'Realized margin reconciliation (revenue at credit peg vs actual provider cost).' })
+  @ApiOperation({ summary: 'Realized margin reconciliation (revenue at credit peg vs actual provider cost). unknownCostEventCount: events of a model without a price, whose cost is missing from costMicroCents.' })
   @ApiQuery({ name: 'orgId', required: false, type: String })
   @ApiQuery({ name: 'from', required: true, type: String })
   @ApiQuery({ name: 'to', required: true, type: String })
@@ -139,7 +138,7 @@ export class AdminCreditPricingController {
     @Query('to') to: string,
     @Query('orgId') orgId?: string,
     @Query('groupBy') groupBy?: 'org' | 'model' | 'period',
-  ): Promise<CreditReconciliationResponseDTO> {
+  ): Promise<CreditReconciliationWithUnknownCostDTO> {
     const fromDate = new Date(from);
     if (Number.isNaN(fromDate.getTime())) throw new BadRequestException(`from must be ISO-8601 (got '${from}')`);
     const toDate = new Date(to);

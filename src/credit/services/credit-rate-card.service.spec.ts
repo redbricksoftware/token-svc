@@ -101,12 +101,12 @@ describe('CreditRateCardService', () => {
 
   it('enforces revision check on updateDraft and blocks non-DRAFT edits', async () => {
     const { svc, repo } = setup();
-    repo.findOneBy.mockResolvedValueOnce(makeCard({ revision: 2 }));
+    repo.findOne.mockResolvedValueOnce(makeCard({ revision: 2 }));
     await expect(svc.updateDraft('rc-1', { expectedRevision: 1, inPerCredit: 2000 })).rejects.toBeInstanceOf(
       ConflictException,
     );
 
-    repo.findOneBy.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.PUBLISHED }));
+    repo.findOne.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.PUBLISHED }));
     await expect(svc.updateDraft('rc-1', { expectedRevision: 1, inPerCredit: 2000 })).rejects.toBeInstanceOf(
       ConflictException,
     );
@@ -175,7 +175,7 @@ describe('CreditRateCardService', () => {
     repo.findOneBy.mockResolvedValueOnce(null);
     await expect(svc.getById('missing')).rejects.toBeInstanceOf(NotFoundException);
 
-    repo.findOneBy.mockResolvedValueOnce(makeCard({ revision: 1 }));
+    repo.findOne.mockResolvedValueOnce(makeCard({ revision: 1 }));
     const updated = await svc.updateDraft('rc-1', {
       expectedRevision: 1,
       llmSlug: 'openai',
@@ -191,14 +191,14 @@ describe('CreditRateCardService', () => {
     expect(updated.llmSlug).toBe('openai');
     expect(updated.rateChangeNote).toBe('note');
 
-    repo.findOneBy.mockResolvedValueOnce(makeCard({ revision: 1 }));
+    repo.findOne.mockResolvedValueOnce(makeCard({ revision: 1 }));
     await expect(svc.updateDraft('rc-1', { expectedRevision: 1, marginFloorBps: 20000, marginTargetBps: 10000 })).rejects.toBeInstanceOf(BadRequestException);
 
-    repo.findOneBy.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.DRAFT }));
+    repo.findOne.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.DRAFT }));
     await svc.deleteDraft('rc-1');
     expect(repo.delete).toHaveBeenCalledWith({ id: 'rc-1' });
 
-    repo.findOneBy.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.PUBLISHED }));
+    repo.findOne.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.PUBLISHED }));
     await expect(svc.deleteDraft('rc-1')).rejects.toBeInstanceOf(ConflictException);
 
     // marginReadout happy path + UnpricedModelError + null price + missing peg
@@ -218,10 +218,10 @@ describe('CreditRateCardService', () => {
     await expect(svc.marginReadout('rc-1')).rejects.toBeInstanceOf(UnprocessableEntityException);
 
     // retire happy path and non-published guard
-    repo.findOneBy.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.PUBLISHED }));
+    repo.findOne.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.PUBLISHED }));
     expect((await svc.retire('rc-1')).status).toBe(CreditRateCardStatusENUM.RETIRED);
 
-    repo.findOneBy.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.DRAFT }));
+    repo.findOne.mockResolvedValueOnce(makeCard({ status: CreditRateCardStatusENUM.DRAFT }));
     await expect(svc.retire('rc-1')).rejects.toBeInstanceOf(ConflictException);
 
     // publish missing, non-draft, revision mismatch

@@ -35,6 +35,7 @@ class FakeAgent {
 const fetchMock = jest.fn();
 jestEsm.unstable_mockModule('undici', () => ({ Agent: FakeAgent, fetch: fetchMock }));
 
+const { parseAllowedHosts } = await import('./network/allowedHosts.js');
 const { fetchPinned, createPinnedFetch, readResponseTextBounded, resolveAndValidatePinnedTarget, SsrfPolicyError } = await import('./fetch-pinned.js');
 
 describe('resolveAndValidatePinnedTarget', () => {
@@ -109,6 +110,59 @@ describe('resolveAndValidatePinnedTarget', () => {
   it('fails closed when DNS resolves to zero addresses', async () => {
     dns.lookup.mockResolvedValueOnce([]);
     await expect(resolveAndValidatePinnedTarget('https://empty.test/x', 'u')).rejects.toBeInstanceOf(SsrfPolicyError);
+  });
+});
+
+describe('a webhook target on a private network', () => {
+  const to = (url: string, list: string) => resolveAndValidatePinnedTarget(url, 'u', { allowedHosts: parseAllowedHosts(list) });
+  const resolvesTo = (...addresses: string[]) => dns.lookup.mockResolvedValueOnce(addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 })));
+  beforeEach(() => jest.resetAllMocks());
+
+  it.each(['http', 'https'])('is reached over %s when its host is listed, at the one address it resolved to', async (scheme) => {
+    resolvesTo('10.0.0.5');
+    expect((await to(`${scheme}://app:3000/hook`, 'app:3000')).addresses).toEqual([{ address: '10.0.0.5', family: 4 }]);
+    expect(dns.lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('is reached by a listed address, without DNS', async () => {
+    expect((await to('http://10.0.0.5/hook', '10.0.0.5')).addresses).toEqual([{ address: '10.0.0.5', family: 4 }]);
+    expect((await to('http://[fd12::7]:81/hook', '[fd12::7]:81')).addresses).toEqual([{ address: 'fd12::7', family: 6 }]);
+    expect(dns.lookup).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another port', 'http://app:3001/', 'app:3000'],
+    ['another host', 'http://other:3000/', 'app:3000'],
+    ['no list', 'https://app:3000/', ''],
+  ])('is refused for %s', async (_name, url, list) => {
+    resolvesTo('10.0.0.5');
+    await expect(to(url, list)).rejects.toBeInstanceOf(SsrfPolicyError);
+  });
+
+  it.each([['169.254.169.254'], ['fd00:ec2::254'], ['127.0.0.1'], ['::ffff:10.0.0.5'], ['10.0.0.5', '169.254.169.254']])('is refused when the listed name points to %s', async (...addresses) => {
+    resolvesTo(...addresses);
+    await expect(to('http://app:3000/', 'app:3000')).rejects.toBeInstanceOf(SsrfPolicyError);
+  });
+
+  it('may be this machine when the list says so', async () => {
+    resolvesTo('::1', '127.0.0.1');
+    expect((await to('http://localhost:3000/', 'localhost:3000')).addresses).toHaveLength(2);
+    await expect(to('http://localhost:3001/', 'localhost:3000')).rejects.toBeInstanceOf(SsrfPolicyError);
+  });
+
+  it('refuses http to a public host that is not listed, and credentials on one that is', async () => {
+    await expect(to('http://example.com/', 'app')).rejects.toBeInstanceOf(SsrfPolicyError);
+    await expect(to('http://u:p@app/', 'app')).rejects.toBeInstanceOf(SsrfPolicyError);
+    expect(dns.lookup).not.toHaveBeenCalled();
+  });
+
+  it('does not open anything for a caller that passes no list', async () => {
+    process.env.WEBHOOK_ALLOWED_HOSTS = '10.0.0.5';
+    try {
+      await expect(resolveAndValidatePinnedTarget('https://10.0.0.5/', 'u')).rejects.toBeInstanceOf(SsrfPolicyError);
+    } finally {
+      delete process.env.WEBHOOK_ALLOWED_HOSTS;
+    }
   });
 });
 

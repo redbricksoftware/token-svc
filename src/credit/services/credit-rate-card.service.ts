@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import {
   CreditRateCardStatusENUM,
   type CreateCreditRateCardDTO,
@@ -13,6 +13,12 @@ import { CatalogService, UnpricedModelError } from '../../catalog/services/catal
 import { CreditRateCard } from '../entities/credit-rate-card.entity.js';
 import { isAdmissible, marginFor } from './credit-conversion.service.js';
 import { CreditPricingService } from './credit-pricing.service.js';
+
+/** Two requests at once: the check before the write saw nothing, and the unique index refused the second. */
+function conflictIfTaken(err: unknown, message: string): unknown {
+  const taken = err instanceof QueryFailedError && (err.driverError as { code?: string }).code === '23505';
+  return taken ? new ConflictException(message) : err;
+}
 
 @Injectable()
 export class CreditRateCardService {
@@ -47,7 +53,21 @@ export class CreditRateCardService {
       marginFloorBps,
       rateChangeNote: dto.rateChangeNote ?? null,
     });
-    return this.repo.save(row);
+    try {
+      return await this.repo.save(row);
+    } catch (err) {
+      throw conflictIfTaken(err, `rate card ${dto.slug}@${dto.version} already exists`);
+    }
+  }
+
+  /** Runs `change` with the card locked, so that nobody publishes or edits it between the check and the write. */
+  private async withLocked<T>(id: string, change: (repo: Repository<CreditRateCard>, row: CreditRateCard) => Promise<T>): Promise<T> {
+    return this.ds.transaction(async (em) => {
+      const repo = em.getRepository(CreditRateCard);
+      const row = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!row) throw new NotFoundException(`rate card ${id} not found`);
+      return change(repo, row);
+    });
   }
 
   async list(params: ListCreditRateCardsParams = {}): Promise<CreditRateCard[]> {
@@ -65,34 +85,36 @@ export class CreditRateCardService {
   }
 
   async updateDraft(id: string, dto: UpdateCreditRateCardDTO): Promise<CreditRateCard> {
-    const row = await this.getById(id);
-    if (row.status !== CreditRateCardStatusENUM.DRAFT) {
-      throw new ConflictException(`only DRAFT rate cards can be edited (current status: ${row.status})`);
-    }
-    if (row.revision !== dto.expectedRevision) {
-      throw new ConflictException(`revision mismatch: expected ${dto.expectedRevision}, current ${row.revision}`);
-    }
-    if (dto.llmSlug !== undefined) row.llmSlug = dto.llmSlug;
-    if (dto.modelSlug !== undefined) row.modelSlug = dto.modelSlug;
-    if (dto.inPerCredit !== undefined) row.inPerCredit = dto.inPerCredit;
-    if (dto.outPerCredit !== undefined) row.outPerCredit = dto.outPerCredit;
-    if (dto.cacheReadPerCredit !== undefined) row.cacheReadPerCredit = dto.cacheReadPerCredit;
-    if (dto.cacheWritePerCredit !== undefined) row.cacheWritePerCredit = dto.cacheWritePerCredit;
-    if (dto.marginTargetBps !== undefined) row.marginTargetBps = dto.marginTargetBps;
-    if (dto.marginFloorBps !== undefined) row.marginFloorBps = dto.marginFloorBps;
-    if (dto.rateChangeNote !== undefined) row.rateChangeNote = dto.rateChangeNote;
-    if (row.marginTargetBps < row.marginFloorBps) {
-      throw new BadRequestException('marginTargetBps must be >= marginFloorBps');
-    }
-    return this.repo.save(row);
+    return this.withLocked(id, async (repo, row) => {
+      if (row.status !== CreditRateCardStatusENUM.DRAFT) {
+        throw new ConflictException(`only DRAFT rate cards can be edited (current status: ${row.status})`);
+      }
+      if (row.revision !== dto.expectedRevision) {
+        throw new ConflictException(`revision mismatch: expected ${dto.expectedRevision}, current ${row.revision}`);
+      }
+      if (dto.llmSlug !== undefined) row.llmSlug = dto.llmSlug;
+      if (dto.modelSlug !== undefined) row.modelSlug = dto.modelSlug;
+      if (dto.inPerCredit !== undefined) row.inPerCredit = dto.inPerCredit;
+      if (dto.outPerCredit !== undefined) row.outPerCredit = dto.outPerCredit;
+      if (dto.cacheReadPerCredit !== undefined) row.cacheReadPerCredit = dto.cacheReadPerCredit;
+      if (dto.cacheWritePerCredit !== undefined) row.cacheWritePerCredit = dto.cacheWritePerCredit;
+      if (dto.marginTargetBps !== undefined) row.marginTargetBps = dto.marginTargetBps;
+      if (dto.marginFloorBps !== undefined) row.marginFloorBps = dto.marginFloorBps;
+      if (dto.rateChangeNote !== undefined) row.rateChangeNote = dto.rateChangeNote;
+      if (row.marginTargetBps < row.marginFloorBps) {
+        throw new BadRequestException('marginTargetBps must be >= marginFloorBps');
+      }
+      return repo.save(row);
+    });
   }
 
   async deleteDraft(id: string): Promise<void> {
-    const row = await this.getById(id);
-    if (row.status !== CreditRateCardStatusENUM.DRAFT) {
-      throw new ConflictException(`only DRAFT rate cards can be deleted (current status: ${row.status})`);
-    }
-    await this.repo.delete({ id });
+    return this.withLocked(id, async (repo, row) => {
+      if (row.status !== CreditRateCardStatusENUM.DRAFT) {
+        throw new ConflictException(`only DRAFT rate cards can be deleted (current status: ${row.status})`);
+      }
+      await repo.delete({ id });
+    });
   }
 
   async marginReadout(id: string): Promise<CreditRateCardMarginReadoutDTO> {
@@ -151,10 +173,7 @@ export class CreditRateCardService {
   }
 
   async publish(id: string, dto: PublishCreditRateCardDTO): Promise<CreditRateCard> {
-    return this.ds.transaction(async (em) => {
-      const repo = em.getRepository(CreditRateCard);
-      const row = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
-      if (!row) throw new NotFoundException(`rate card ${id} not found`);
+    return this.withLocked(id, async (repo, row) => {
       if (row.status !== CreditRateCardStatusENUM.DRAFT) {
         throw new ConflictException(`only DRAFT rate cards can be published (current status: ${row.status})`);
       }
@@ -177,17 +196,22 @@ export class CreditRateCardService {
       row.modelPriceIdAtPublish = readout.modelPriceId;
       row.publishedAt = new Date();
       row.publishedBy = dto.publishedBy ?? 'admin';
-      return repo.save(row);
+      try {
+        return await repo.save(row);
+      } catch (err) {
+        throw conflictIfTaken(err, `another version of rate card ${row.slug} was published at the same moment`);
+      }
     });
   }
 
   async retire(id: string): Promise<CreditRateCard> {
-    const row = await this.getById(id);
-    if (row.status !== CreditRateCardStatusENUM.PUBLISHED) {
-      throw new ConflictException(`only PUBLISHED rate cards can be retired (current status: ${row.status})`);
-    }
-    row.status = CreditRateCardStatusENUM.RETIRED;
-    return this.repo.save(row);
+    return this.withLocked(id, async (repo, row) => {
+      if (row.status !== CreditRateCardStatusENUM.PUBLISHED) {
+        throw new ConflictException(`only PUBLISHED rate cards can be retired (current status: ${row.status})`);
+      }
+      row.status = CreditRateCardStatusENUM.RETIRED;
+      return repo.save(row);
+    });
   }
 
   async resolvePublished(args: {

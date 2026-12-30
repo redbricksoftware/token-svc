@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, IsNull, Repository } from 'typeorm';
+import { DataSource, In, IsNull, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 
 export interface ModelCapabilityDTO {
   maxContextTokens: number;
@@ -104,7 +104,10 @@ export class CatalogService {
 
   private async withCurrentPrices<M extends Model>(models: M[]): Promise<Array<M & { currentPrice: ModelPrice | null }>> {
     if (!models.length) return [];
-    const currentPrices = await this.priceRepo.find({ where: { modelId: In(models.map((m) => m.id)), effectiveTo: IsNull() } });
+    // In force now: the price without an end can be one that only begins later.
+    const now = new Date();
+    const begun = { modelId: In(models.map((m) => m.id)), effectiveFrom: LessThanOrEqual(now) };
+    const currentPrices = await this.priceRepo.find({ where: [{ ...begun, effectiveTo: IsNull() }, { ...begun, effectiveTo: MoreThan(now) }], order: { effectiveFrom: 'ASC' } });
     const byModel = new Map(currentPrices.map((p) => [p.modelId, p]));
     return models.map((m) => ({ ...m, currentPrice: byModel.get(m.id) ?? null }));
   }
@@ -167,7 +170,8 @@ export class CatalogService {
           throw new NotFoundException(`Model '${modelId}' not found`);
         }
         const now = new Date();
-        await em.getRepository(ModelPrice).update({ modelId, effectiveTo: IsNull() }, { effectiveTo: now });
+        // Ends the price in force, and any that was to begin later: that one never counts.
+        await em.query('UPDATE model_prices SET effective_to = GREATEST(effective_from, $2) WHERE model_id = $1 AND (effective_to IS NULL OR effective_to > $2)', [modelId, now]);
         return em.getRepository(ModelPrice).save(
           em.getRepository(ModelPrice).create({
             modelId,

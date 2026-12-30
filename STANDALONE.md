@@ -36,6 +36,7 @@ The production `Dockerfile` uses a multi-stage `node:22-slim` build, runs as non
 | `EXPORT_URL_SIGNING_KEY` | Secret used to sign billing export CSV download URLs (min 32 chars) |
 | `CURSOR_SIGNING_SECRET` | Secret used to sign pagination cursors (min 32 chars) |
 | `WEBHOOK_HEADER_PREFIX` | Outbound webhook signature header prefix (default `X-TokenSvc`) |
+| `WEBHOOK_ALLOWED_HOSTS` | Hosts on a private network that webhooks may go to (default: none). See below |
 | `STRIPE_SECRET_KEY` | Optional server-side fallback API key for `STRIPE` billing targets when not set per target |
 | `CORS_ALLOWED_ORIGINS` | Allowed CORS origins |
 | `METERING_ENABLED` | Enable/disable metering (`true` by default) |
@@ -44,6 +45,22 @@ The production `Dockerfile` uses a multi-stage `node:22-slim` build, runs as non
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional OpenTelemetry tracing |
 
 See `.env.example` for the full list including mailer settings.
+
+### Webhooks to a private network
+
+An organization's webhook address must be a public `https` address. If the application that receives the webhooks runs next to this service, on a private network, list its host:
+
+```
+WEBHOOK_ALLOWED_HOSTS=billing-app:3000,10.0.4.7,[fd12:3456::7]:8443
+```
+
+- Each entry is a `host` (every port) or a `host:port` (only that port; `80` and `443` also match an address without a port). The host must match exactly, apart from upper and lower case. There are no wildcards, subdomains or address ranges. An IPv6 address stands in brackets. An entry that cannot be read stops the start.
+- A listed host may use `http` and may have a private address: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`. This machine itself is only allowed when the entry says so, such as `localhost:3000` or `127.0.0.1:3000`.
+- Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the metadata services of cloud providers are always refused, also when a listed name points there.
+- The list applies when an address is saved and again at each delivery. A host that you remove gets no more webhooks if it is private or uses `http`. The name is still resolved once for each delivery, the connection goes to exactly that address, and redirects are not followed.
+- It applies to `alertWebhookUrl` and `billingWebhookUrl` only, not to billing targets or `AI_BASE_URL`.
+
+What it means: everyone with an admin key can make this service send signed `POST` requests to any path of a listed host, and can read the first part of an error answer in the delivery log. List only hosts that may receive that, with their port. Over `http` the content can be read and changed on the way; the signature shows a change, but does not hide anything.
 
 ---
 
@@ -58,6 +75,20 @@ See `.env.example` for the full list including mailer settings.
 | `1700000000004-meter-caps-and-billing-targets` | `org_meter_caps`, `billing_targets`, `billing_submissions` |
 | `1700000000005-cap-alerts-and-webhook-deliveries` | `organizations.alert_event_filter`, `org_meter_caps.threshold_percents` & `enforce_hard_cap`, `meter_alert_state`, `webhook_deliveries` |
 | `1700000000007-plans-entitlements-and-rate-card-terms` | `meter_rate_cards.included_quantity_micro` / `minimum_charge_cents` / `maximum_charge_cents`, `plans`, `org_plan_assignments` |
+| `1700000000008-feature-definitions` | `feature_definitions` |
+| `1700000000009-api-key-mcp-rbac` | `api_keys.mcp_role` & `mcp_scopes` |
+| `1700000000010-submission-idempotency-and-void-audit` | `billing_submissions.idempotency_key`, `meter_events.voided_at` & `voided_by` |
+| `1700000000011-org-hierarchy-and-erp-billing` | `organizations` hierarchy, billing and credit pool columns, `org_hierarchy_closures`, `billing_org_id` on events |
+| `1700000000012-scoped-keys-and-tenant-crypto` | `api_keys` class, scope mode, permissions & expiry, `org_encryption_keys`, encrypted webhook secrets |
+| `1700000000013-row-level-security` | Row-level security for the tables of an organization |
+| `1700000000014-discounts-and-feature-tags` | `discounts`, `org_discounts`, `org_discount_applications`, `meters.feature_key` |
+| `1700000000015-config-drafts` | `config_drafts` |
+| `1700000000016-speech-and-embedding-prices` | Catalog prices for speech and embedding models |
+| `1700000000017-gemini-flash-price-2027` | Gemini 3.8 Flash price from 2027-01-01 |
+| `1700000000018-alert-emailed-to` | `emailed_to` on the alert states: who already has the email |
+| `1700000000019-value-checks` | Checks for credit prices, policies, API key scope, grant draws, limits and model prices |
+| `1700000000020-usage-balance-index` | `usage_events_org_time_credits_idx`, in place of `usage_events_org_time_idx` |
+| `1700000000021-undelivered-alerts-index` | `credit_alert_state_undelivered_idx` |
 
 ---
 
@@ -78,7 +109,7 @@ See `.env.example` for the full list including mailer settings.
   - Meter usage: `POST /v1/meter-events`, `POST /v1/meter-events/batch`
   - Credits, entitlements & caps: `GET /v1/credit/rate-cards` (org or admin key), `GET /v1/organizations/:orgId/credit/balance`, `POST /v1/organizations/:orgId/credit/estimate`, `POST /v1/meters/:meterSlug/check`, `GET /v1/entitlements`, `GET /v1/meter-usage/summary`, `GET /v1/meter-usage/breakdown`
 - **Admin-scoped (`X-Admin-Key: tok_admin_*`):**
-  - Usage: `POST /v1/admin/usage`, `POST /v1/admin/usage/batch`, `GET /v1/admin/usage/:orgId/rollups`, `GET /v1/admin/usage/:orgId/breakdown`, `GET /v1/admin/cost/cross-org-summary`
+  - Usage: `POST /v1/admin/usage`, `POST /v1/admin/usage/batch`, `GET /v1/admin/usage/:orgId/rollups`, `GET /v1/admin/usage/:orgId/breakdown`, `GET /v1/admin/usage/:orgId/by-metadata` (see below), `GET /v1/admin/cost/cross-org-summary`
   - Credit peg, rate cards & recon: `GET|POST /v1/admin/credit/peg`, `GET|POST /v1/admin/credit/rate-cards`, `GET|PATCH|DELETE /v1/admin/credit/rate-cards/:id`, `POST .../publish|retire`, `GET .../margin-readout`, `GET /v1/admin/credit/reconciliation`
   - Credit grants: `GET|POST /v1/admin/organizations/:orgId/credit/grants`
   - Meters & rating: `GET|POST /v1/admin/meters`, `PATCH /v1/admin/meters/:id`, `GET|POST /v1/admin/meters/:meterId/rate-cards`, `POST /v1/admin/meters/rate-cards/:id/publish|retire|simulate`
@@ -86,6 +117,20 @@ See `.env.example` for the full list including mailer settings.
   - Plans, entitlements & cross-org rating: `GET|POST /v1/admin/plans`, `GET|PATCH|DELETE /v1/admin/plans/:id`, `GET|PUT|DELETE /v1/admin/organizations/:orgId/plan`, `GET /v1/admin/organizations/:orgId/entitlements`, `GET /v1/admin/rating/cross-org-summary`
   - Billing targets & submissions: `GET|POST /v1/admin/billing-targets`, `GET|PATCH|DELETE /v1/admin/billing-targets/:id`, `POST .../preview|submit`, `GET /v1/admin/billing-submissions` (cursor-paginated), `GET /v1/admin/billing-submissions/:id/csv`, `POST /v1/admin/billing-submissions/:id/replay`
   - Webhook observability & test ping: `GET|PUT /v1/admin/organizations/:orgId/webhooks` (supports `alertEventFilter`), `GET /v1/admin/organizations/:orgId/webhooks/deliveries` (cursor-paginated), `POST .../deliveries/:deliveryId/replay`, `POST .../webhooks/test`
+
+### Usage by a metadata key
+
+`GET /v1/admin/usage/:orgId/by-metadata?key=projectId&from=...&to=...` groups the usage of one organization by the value that its events have under a key of their `metadata`.
+
+- `limit` (1 to 100, default 20): how many groups to return, most credits first, then highest cost. `totals` covers all groups, also those beyond the limit; `withoutKey` covers the events that have no text, number or boolean under the key.
+- `distinctKey`: also counts the different values under a second key in each group, such as sessions in each project.
+- `filterKey` and `filterValue`, together: only events with exactly this value under that key.
+- `splitBy=MODEL`: one group for each value and model.
+- A key has 1 to 64 letters, digits, or `_ . : -`, and begins with a letter, a digit or `_`. A dot is part of the name and does not reach into nested objects.
+
+The query reads every event of the organization in the window, so its time grows with the window. All counts and sums are strings.
+
+`GET /v1/admin/cost/cross-org-summary` also has, for each organization, the events whose cost is unknown (`unknownCostEvents24h`, `unknownCostEvents7d`) and the time of its last event (`lastEventAt`).
 
 ### Standardized Alert Webhooks
 

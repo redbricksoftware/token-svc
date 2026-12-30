@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { createHash } from 'node:crypto';
 import { Repository } from 'typeorm';
 import { fetchPinned } from '../../shared/fetch-pinned.js';
+import { webhookAllowedHosts } from '../../shared/webhook-url-policy.js';
 import { DeliverBillingJob } from '../../jobs/job-payloads.js';
 import { MailService } from '../../notifications/mail.service.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
@@ -225,6 +226,7 @@ export class BillingDeliveryService {
       },
       (res) => Promise.resolve(res.status),
       'billingWebhookUrl',
+      { allowedHosts: webhookAllowedHosts() },
     );
     if (httpStatus < 200 || httpStatus >= 300) {
       throw new BillingDeliveryError(BillingDeliveryFailureCode.WEBHOOK_NON_2XX, `billing webhook returned ${httpStatus}`);

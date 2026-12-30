@@ -27,6 +27,7 @@ import { TenantCryptoService } from '../../crypto/tenant-crypto.service.js';
 import type { Organization } from '../../organizations/entities/organization.entity.js';
 import { OrgHierarchyService } from '../../organizations/services/org-hierarchy.service.js';
 import { OrganizationsService } from '../../organizations/services/organizations.service.js';
+import { isAcceptableWebhookUrl, webhookUrlMessage } from '../../shared/webhook-url-policy.js';
 import { CrossOrgCostSummaryService } from '../../usage/services/cross-org-cost-summary.service.js';
 import { UsageAggregationService } from '../../usage/services/usage-aggregation.service.js';
 import { AiToolAuditInterceptor } from '../interceptors/ai-tool-audit.interceptor.js';
@@ -185,12 +186,15 @@ const ListAdminApiKeysSchema = z.object({
   cursor: z.string().optional(),
 });
 
-const UpdateOrgWebhooksSchema = z.object({
+/** The rule of PUT /v1/admin/organizations/:orgId/webhooks. */
+const webhookUrl = (field: string) => z.string().refine(isAcceptableWebhookUrl, { error: () => webhookUrlMessage(field) });
+
+export const UpdateOrgWebhooksSchema = z.object({
   orgId: z.string().uuid(),
-  alertWebhookUrl: z.string().url().nullable().optional(),
+  alertWebhookUrl: webhookUrl('alertWebhookUrl').nullable().optional(),
   alertWebhookSecret: z.string().min(16).max(256).nullable().optional(),
   alertEventFilter: z.array(z.nativeEnum(WebhookEventTypeENUM)).max(32).nullable().optional(),
-  billingWebhookUrl: z.string().url().nullable().optional(),
+  billingWebhookUrl: webhookUrl('billingWebhookUrl').nullable().optional(),
   billingWebhookSecret: z.string().min(16).max(256).nullable().optional(),
   emailRecipients: z.array(z.string().email().max(254)).max(20).optional(),
   billingExportDayOfMonth: z.number().int().min(1).max(28).optional(),

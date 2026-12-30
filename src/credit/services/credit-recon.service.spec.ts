@@ -11,6 +11,7 @@ describe('CreditReconService', () => {
           event_count: '4',
           total_credits_micro: '2000000', // 2 credits
           cost_micro_cents: '1000000', // $0.01
+          unknown_cost_event_count: '1',
         },
       ]),
     };
@@ -30,6 +31,7 @@ describe('CreditReconService', () => {
         revenueMicroCents: '2000000',
         costMicroCents: '1000000',
         realizedMarginBps: 20000,
+        unknownCostEventCount: '1',
       },
     ]);
   });

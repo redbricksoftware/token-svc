@@ -1,5 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { requestPath } from './shared/request-path.js';
 
 interface ErrorEnvelope {
   statusCode: number;
@@ -45,7 +46,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
-    const where = `${request.method} ${request.originalUrl}`;
+    const path = requestPath(request);
+    const where = `${request.method} ${path}`;
 
     if (isCodedError(exception)) {
       const status = exception.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR;
@@ -63,7 +65,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       const resp = exception.getResponse();
-      this.log(status, `${where} ${typeof resp === 'string' ? resp : JSON.stringify(resp)}`);
+      // Nest puts the whole URL into the message for a route that is not there.
+      const withoutQuery = (text: string): string => text.replaceAll(request.originalUrl, path);
+      // Before it becomes JSON, which writes a quote in the URL in another way.
+      const said = typeof resp === 'string' ? withoutQuery(resp) : JSON.stringify(resp, (_key, value: unknown) => (typeof value === 'string' ? withoutQuery(value) : value));
+      this.log(status, `${where} ${said}`);
 
       if (typeof resp === 'string') {
         response.status(status).json({ statusCode: status, code: codeFromStatus(status), message: resp } satisfies ErrorEnvelope);

@@ -14,6 +14,7 @@ import { Repository } from 'typeorm';
 import { Organization } from '../../organizations/entities/organization.entity.js';
 import { parsePositiveIntEnv } from '../../shared/env-int.helper.js';
 import { fetchPinned, readResponseTextBounded } from '../../shared/fetch-pinned.js';
+import { webhookAllowedHosts } from '../../shared/webhook-url-policy.js';
 import { signedWebhookHeaders } from '../../shared/signed-webhook-headers.helper.js';
 import { WebhookDelivery } from '../entities/webhook-delivery.entity.js';
 
@@ -133,6 +134,7 @@ export class WebhookDeliveriesService {
               : '',
         }),
         'alertWebhookUrl',
+        { allowedHosts: webhookAllowedHosts() },
       );
       row.latencyMs = Date.now() - start;
       row.httpStatus = status;

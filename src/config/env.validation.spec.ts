@@ -60,6 +60,15 @@ describe('validateEnv', () => {
     }
   });
 
+  it('takes WEBHOOK_ALLOWED_HOSTS in production, and stops at an entry it cannot read', () => {
+    const prod = { ...base, NODE_ENV: 'production', PUBLIC_BASE_URL: 'https://billing.example.com', CORS_ALLOWED_ORIGINS: 'https://app.example.com', ...prodTls };
+    expect(() => validateEnv({ ...prod, WEBHOOK_ALLOWED_HOSTS: 'app:3000,10.0.0.5' })).not.toThrow();
+    expect(() => validateEnv({ ...prod, WEBHOOK_ALLOWED_HOSTS: '' })).not.toThrow();
+    for (const bad of ['*.corp', 'http://app', '10.0.0.0/8', '169.254.169.254']) {
+      expect(() => validateEnv({ ...prod, WEBHOOK_ALLOWED_HOSTS: `app,${bad}` })).toThrow(`WEBHOOK_ALLOWED_HOSTS '${bad}'`);
+    }
+  });
+
   it('requires DATABASE_SSL=true and DATABASE_CA_CERT in production', () => {
     const prod = { ...base, NODE_ENV: 'production', PUBLIC_BASE_URL: 'https://billing.example.com', CORS_ALLOWED_ORIGINS: 'https://app.example.com' };
     expect(() => validateEnv({ ...prod, DATABASE_SSL: 'false' })).toThrow(/DATABASE_SSL/);

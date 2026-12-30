@@ -4,7 +4,9 @@
  * PRODUCTION: webhook targets must be public HTTPS endpoints. Two layers enforce
  * this — the `UpdateWebhooksDto` `@IsUrl` decorator on input, and `fetchPinned`
  * (the DNS-pinning SSRF guard, src/shared/fetch-pinned.ts) at delivery time.
- * Neither may be removed; both are mandatory. (TOKSVC-QUAL-013: this file
+ * Neither may be removed; both are mandatory. The one exception is a host that the operator lists in
+ * WEBHOOK_ALLOWED_HOSTS: it may be on a private network and may use http. Both layers read the list, and
+ * the address is still resolved once and pinned. (This file
  * previously also exported `assertWebhookTargetAllowed`, a two-step
  * assert-then-fetch guard with a DNS-rebinding TOCTOU window; both delivery
  * services migrated to fetchPinned and it had no remaining callers, so it was
@@ -33,8 +35,39 @@
  * must stay consistent: an operator error that sets this flag in a deployed
  * env must not loosen either one.
  */
+import { isURL } from 'class-validator';
 import { isDeployedEnv } from './config/isDeployedEnv.js';
+import { type AllowedHost, findAllowedHost, parseAllowedHosts } from './network/allowedHosts.js';
+import { isPublicUrlLiteral } from './validators/isPublicUrl.validator.js';
 
 export function isWebhookUrlPolicyRelaxed(): boolean {
   return process.env.WEBHOOK_URL_POLICY_RELAXED === 'true' && !isDeployedEnv();
+}
+
+let parsed: { raw: string | undefined; hosts: AllowedHost[] } | undefined;
+
+/** The hosts in WEBHOOK_ALLOWED_HOSTS. A bad list has already stopped the start, see validateEnv. */
+export function webhookAllowedHosts(): readonly AllowedHost[] {
+  const raw = process.env.WEBHOOK_ALLOWED_HOSTS;
+  if (!parsed || parsed.raw !== raw) parsed = { raw, hosts: parseAllowedHosts(raw) };
+  return parsed.hosts;
+}
+
+function isOnAllowedHost(value: string): boolean {
+  if (!/^https?:\/\/\S+$/i.test(value) || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return !url.username && !url.password && findAllowedHost(url, webhookAllowedHosts()) !== undefined;
+}
+
+/** Whether a webhook address may be saved. What its name resolves to is checked at each delivery. */
+export function isAcceptableWebhookUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (isWebhookUrlPolicyRelaxed()) return isURL(value, { require_tld: false, require_protocol: true, protocols: ['http', 'https'] });
+  if (isOnAllowedHost(value)) return true;
+  return isURL(value, { require_tld: true, require_protocol: true, protocols: ['https'] }) && isPublicUrlLiteral(value, ['https']);
+}
+
+export function webhookUrlMessage(field: string): string {
+  if (isWebhookUrlPolicyRelaxed()) return `${field} must be a valid http(s) URL`;
+  return `${field}: must be a public https URL without embedded credentials or private IP addresses, or be on a host that the operator has listed in WEBHOOK_ALLOWED_HOSTS`;
 }

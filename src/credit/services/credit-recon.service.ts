@@ -5,6 +5,7 @@ import type {
   CreditReconciliationRowDTO,
 } from '@redbricksoftware/token-svc-sdk/types';
 import { DataSource } from 'typeorm';
+import { MICROS_PER_CENT } from '../../shared/money.helpers.js';
 import { MICRO_CREDITS_PER_CREDIT, roundDiv } from '../shared/credit.helpers.js';
 import { CreditPricingService } from './credit-pricing.service.js';
 
@@ -13,7 +14,16 @@ interface ReconDbRow {
   event_count: string;
   total_credits_micro: string;
   cost_micro_cents: string;
+  unknown_cost_event_count: string;
 }
+
+/**
+ * `unknownCostEventCount`: how many of the events have an unknown cost, because their model has no
+ * price. `costMicroCents` is without them, so the margin is too good when this is not '0'.
+ */
+export type CreditReconciliationWithUnknownCostDTO = Omit<CreditReconciliationResponseDTO, 'items'> & {
+  items: Array<CreditReconciliationRowDTO & { unknownCostEventCount: string }>;
+};
 
 const BPS = 10_000n;
 
@@ -24,7 +34,7 @@ export class CreditReconService {
     private readonly creditPricing: CreditPricingService,
   ) {}
 
-  async reconcile(params: CreditReconciliationParams): Promise<CreditReconciliationResponseDTO> {
+  async reconcile(params: CreditReconciliationParams): Promise<CreditReconciliationWithUnknownCostDTO> {
     const groupBy = params.groupBy ?? 'org';
     const peg = await this.creditPricing.currentOrNull();
 
@@ -47,7 +57,8 @@ export class CreditReconService {
          ${groupExpr} AS key,
          COUNT(*)::text AS event_count,
          COALESCE(SUM(u.credits_charged_micro), 0)::text AS total_credits_micro,
-         COALESCE(SUM(COALESCE(u.cost_micro_cents, 0)), 0)::text AS cost_micro_cents
+         COALESCE(SUM(COALESCE(u.cost_micro_cents, u.cost_cents * ${MICROS_PER_CENT})), 0)::text AS cost_micro_cents,
+         COUNT(*) FILTER (WHERE u.cost_cents IS NULL)::text AS unknown_cost_event_count
        FROM usage_events u
        LEFT JOIN models m ON m.id = u.model_id
        LEFT JOIN llms l ON l.id = m.llm_id
@@ -59,7 +70,7 @@ export class CreditReconService {
       queryParams,
     );
 
-    const items: CreditReconciliationRowDTO[] = rows.map((r) => {
+    const items = rows.map((r) => {
       const creditsMicro = BigInt(r.total_credits_micro);
       const costMicroCents = BigInt(r.cost_micro_cents);
       const revenueMicroCents =
@@ -75,6 +86,7 @@ export class CreditReconService {
         revenueMicroCents: revenueMicroCents.toString(),
         costMicroCents: r.cost_micro_cents,
         realizedMarginBps,
+        unknownCostEventCount: r.unknown_cost_event_count,
       };
     });
 

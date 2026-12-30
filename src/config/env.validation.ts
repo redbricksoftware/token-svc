@@ -1,5 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, isURL, MinLength, Min, validateSync } from 'class-validator';
+import { parseAllowedHosts } from '../shared/network/allowedHosts.js';
 
 function isDeployedNodeEnv(nodeEnv: string): boolean {
   return nodeEnv === 'production' || nodeEnv === 'staging';
@@ -167,6 +168,11 @@ export class EnvVars {
   @IsIn(['true', 'false'])
   WEBHOOK_URL_POLICY_RELAXED?: string;
 
+  /** Hosts on a private network that webhooks may go to; see {@link parseAllowedHosts}. */
+  @IsOptional()
+  @IsString()
+  WEBHOOK_ALLOWED_HOSTS?: string;
+
   @IsOptional()
   @IsIn(['true', 'false'])
   DATABASE_SSL?: string;
@@ -273,6 +279,11 @@ export function validateEnv(config: Record<string, unknown>) {
   const errors = validateSync(validated, { skipMissingProperties: false });
   if (errors.length) throw new Error(`Env validation failed: ${errors.toString()}`);
 
+  try {
+    parseAllowedHosts(validated.WEBHOOK_ALLOWED_HOSTS);
+  } catch (err) {
+    throw new Error(`Env validation failed: WEBHOOK_ALLOWED_HOSTS ${(err as Error).message}`, { cause: err });
+  }
   if (isDeployedNodeEnv(validated.NODE_ENV) && !isURL(validated.PUBLIC_BASE_URL, { require_tld: true, protocols: ['https'], require_protocol: true })) {
     throw new Error(`Env validation failed: PUBLIC_BASE_URL must be an https URL with a TLD in production (got '${validated.PUBLIC_BASE_URL}')`);
   }

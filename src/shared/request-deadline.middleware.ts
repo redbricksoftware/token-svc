@@ -1,6 +1,7 @@
 import { Logger, type INestApplication } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { parsePositiveIntEnv } from './env-int.helper.js';
+import { requestPath } from './request-path.js';
 
 const logger = new Logger('RequestDeadlineMiddleware');
 
@@ -74,7 +75,7 @@ export function requestDeadlineMiddleware(req: Request, res: Response, next: Nex
   const deadlineMs = resolveRequestDeadlineMs();
   const timer = setTimeout(() => {
     if (res.headersSent || res.writableEnded) return;
-    logger.warn(`Request exceeded the ${deadlineMs}ms deadline: ${req.method} ${req.originalUrl}`);
+    logger.warn(`Request exceeded the ${deadlineMs}ms deadline: ${req.method} ${requestPath(req)}`);
     res.status(503).json({
       statusCode: 503,
       code: 'REQUEST_DEADLINE_EXCEEDED',

@@ -8,6 +8,7 @@ import { safeOrgName } from '../../notifications/safe-mail-text.helper.js';
 import { MailService } from '../../notifications/mail.service.js';
 import { deriveCreditAlertEventId } from '../../shared/billing-event-id.helper.js';
 import { CreditAlertState, OVERAGE_CLOSED } from '../entities/credit-alert-state.entity.js';
+import { mailOutstanding } from '../shared/alert-email.js';
 import { WebhookDeliveriesService } from './webhook-deliveries.service.js';
 
 function mapCreditEventType(type: CreditAlertNotificationType): WebhookEventTypeENUM {
@@ -51,7 +52,9 @@ interface CreditAlertWebhookPayload {
 /**
  * Delivers fired credit threshold alerts via:
  *  1. Optional HMAC-signed org webhook (`org.alertWebhookUrl`, SSRF-pinned via `WebhookDeliveriesService`).
- *  2. Best-effort email to `org.emailRecipients` via `MailService`.
+ *  2. Email to `org.emailRecipients` via `MailService`.
+ * `delivered_at` is only set once everybody has the email. Until then the job fails and is tried
+ * again, and the reconcile sweep keeps sending it. Neither channel waits for the other.
  */
 @Injectable()
 export class CreditAlertDeliveryService {
@@ -84,18 +87,18 @@ export class CreditAlertDeliveryService {
     const key = { orgId: job.orgId, periodKey: job.periodKey, thresholdKind: job.thresholdKind };
     const state = await this.stateRepo.findOne({ where: key });
 
+    let mailError: Error | null = null;
     if (state?.deliveredAt == null) {
-      if (org.emailRecipients.length > 0) {
-        const { title, text } = this.composeMessage(job, safeOrgName(org.name));
-        for (const to of org.emailRecipients) {
-          try {
-            await this.mail.send({ to, subject: title, body: text });
-          } catch (err) {
-            this.logger.warn(`Credit alert email failed: org=${job.orgId} period=${job.periodKey} kind=${job.thresholdKind} attempt=${attempt}: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-      }
-      await this.stateRepo.update(key, { deliveredAt: new Date() });
+      const { title, text } = this.composeMessage(job, safeOrgName(org.name));
+      mailError = await mailOutstanding(
+        this.mail,
+        org.emailRecipients,
+        state?.emailedTo ?? [],
+        { subject: title, body: text },
+        (emailedTo) => this.stateRepo.update(key, { emailedTo }),
+        (reason) => this.logger.warn(`Credit alert email failed: org=${job.orgId} period=${job.periodKey} kind=${job.thresholdKind} attempt=${attempt}: ${reason}`),
+      );
+      if (!mailError) await this.stateRepo.update(key, { deliveredAt: new Date() });
     }
 
     if (org.alertWebhookUrl && job.thresholdKind !== OVERAGE_CLOSED && state?.webhookDeliveredAt == null) {
@@ -109,6 +112,7 @@ export class CreditAlertDeliveryService {
       await this.stateRepo.update(key, { webhookDeliveredAt: new Date() });
     }
 
+    if (mailError) throw mailError;
     this.logger.log(`Credit alert delivered: org=${job.orgId} period=${job.periodKey} kind=${job.thresholdKind} attempt=${attempt}`);
   }
 

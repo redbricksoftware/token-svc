@@ -14,6 +14,12 @@ import { ScopedKeysAndTenantCrypto1700000000012 } from './1700000000012-scoped-k
 import { RowLevelSecurity1700000000013 } from './1700000000013-row-level-security.js';
 import { DiscountsAndFeatureTags1700000000014 } from './1700000000014-discounts-and-feature-tags.js';
 import { ConfigDrafts1700000000015 } from './1700000000015-config-drafts.js';
+import { SpeechAndEmbeddingPrices1700000000016 } from './1700000000016-speech-and-embedding-prices.js';
+import { GeminiFlashPrice20271700000000017 } from './1700000000017-gemini-flash-price-2027.js';
+import { AlertEmailedTo1700000000018 } from './1700000000018-alert-emailed-to.js';
+import { ValueChecks1700000000019 } from './1700000000019-value-checks.js';
+import { UsageBalanceIndex1700000000020 } from './1700000000020-usage-balance-index.js';
+import { UndeliveredAlertsIndex1700000000021 } from './1700000000021-undelivered-alerts-index.js';
 
 export const MIGRATIONS = [
   InitialSchema1700000000000,
@@ -32,4 +38,10 @@ export const MIGRATIONS = [
   RowLevelSecurity1700000000013,
   DiscountsAndFeatureTags1700000000014,
   ConfigDrafts1700000000015,
+  SpeechAndEmbeddingPrices1700000000016,
+  GeminiFlashPrice20271700000000017,
+  AlertEmailedTo1700000000018,
+  ValueChecks1700000000019,
+  UsageBalanceIndex1700000000020,
+  UndeliveredAlertsIndex1700000000021,
 ];

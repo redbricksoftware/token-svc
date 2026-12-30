@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, HttpException, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiOkResponse, ApiOperation, ApiQuery, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type {
   BatchUsageItemResultDTO,
@@ -12,6 +12,7 @@ import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.gua
 import { centsToUsdString } from '../../shared/money.helpers.js';
 import { PostAdminUsageDto } from '../dto/post-admin-usage.dto.js';
 import { PostAdminUsageBatchDto } from '../dto/post-usage-batch.dto.js';
+import { UsageByMetadataQueryDto, UsageByMetadataResponseDto } from '../dto/usage-by-metadata.dto.js';
 import { UsageAggregationService } from '../services/usage-aggregation.service.js';
 import { UsageService } from '../services/usage.service.js';
 
@@ -101,6 +102,14 @@ export class AdminUsageController {
     }
     this.validateDateRange(from, to);
     return this.aggregation.getDailyRollups(orgId, from, to);
+  }
+
+  @Get(':orgId/by-metadata')
+  @ApiOperation({ summary: 'Usage grouped by the value under a metadata key: the largest groups, and totals over all of them' })
+  @ApiOkResponse({ type: UsageByMetadataResponseDto })
+  async getByMetadata(@Param('orgId', new ParseUUIDPipe()) orgId: string, @Query() query: UsageByMetadataQueryDto): Promise<UsageByMetadataResponseDto> {
+    this.validateDateRange(query.from, query.to);
+    return this.aggregation.getByMetadata(orgId, query);
   }
 
   @Get(':orgId/breakdown')

@@ -69,6 +69,8 @@ export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise
           CREATE ROLE token_svc_app LOGIN PASSWORD 'token_svc_app_test'
             NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
         END IF;
+      EXCEPTION WHEN duplicate_object OR unique_violation THEN
+        NULL; -- another worker made it at the same moment
       END
       $$;
     `);

@@ -7,6 +7,8 @@ interface RawRow {
   spend7d: string | null;
   events24h: string | null;
   events7d: string | null;
+  unknown24h?: string;
+  unknown7d?: string;
   last_event_at: Date;
 }
 
@@ -24,7 +26,7 @@ describe('CrossOrgCostSummaryService', () => {
 
   it('returns {items, nextCursor:null, asOf} when results fit on one page', async () => {
     const { svc } = build([
-      { org_id: 'o1', spend24h: '100', spend7d: '500', events24h: '2', events7d: '5', last_event_at: LAST },
+      { org_id: 'o1', spend24h: '100', spend7d: '500', events24h: '2', events7d: '5', unknown24h: '1', unknown7d: '3', last_event_at: LAST },
       { org_id: 'o2', spend24h: null, spend7d: '50', events24h: '0', events7d: '1', last_event_at: LAST },
     ]);
     const out = await svc.build(asOf);
@@ -37,6 +39,9 @@ describe('CrossOrgCostSummaryService', () => {
       cost7dCents: '500',
       events24h: '2',
       events7d: '5',
+      unknownCostEvents24h: '1',
+      unknownCostEvents7d: '3',
+      lastEventAt: LAST.toISOString(),
     });
     expect(out.items[1].cost24hCents).toBe('0');
     expect(out.items[1].events24h).toBe('0');

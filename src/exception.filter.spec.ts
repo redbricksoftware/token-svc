@@ -128,4 +128,31 @@ describe('GlobalExceptionFilter', () => {
     expect(() => filter.catch(err, host)).toThrow(err);
     expect(host.switchToHttp).not.toHaveBeenCalled();
   });
+
+  it.each(['', '"'])('logs the path without its query, which can hold a signature, also with %j in it', (extra) => {
+    const lines: string[] = [];
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation((line: unknown) => void lines.push(String(line)));
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation((line: unknown) => void lines.push(String(line)));
+    const originalUrl = '/v1/admin/organizations/o/exports/e.csv?sig=secret-signature' + extra;
+    const host = {
+      getType: () => 'http',
+      switchToHttp: () => ({ getResponse: () => makeResponse().res, getRequest: () => ({ method: 'GET', originalUrl, path: originalUrl.split('?')[0] }) }),
+    } as unknown as ArgumentsHost;
+    const errors = [
+      Object.assign(new Error('boom'), { code: 'TEST_CODE', statusCode: 500 }),
+      new BadRequestException('bad'),
+      // As Nest answers a route that is not there.
+      new NotFoundException(`Cannot GET ${originalUrl}`),
+      new HttpException('down', 503),
+      new Error('unknown'),
+    ];
+    for (const err of errors) filter.catch(err, host);
+    warn.mockRestore();
+    error.mockRestore();
+    expect(lines).toHaveLength(errors.length);
+    for (const line of lines) {
+      expect(line).toContain('/v1/admin/organizations/o/exports/e.csv');
+      expect(line).not.toContain('secret-signature');
+    }
+  });
 });

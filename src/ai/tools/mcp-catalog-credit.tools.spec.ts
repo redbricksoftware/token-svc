@@ -177,10 +177,13 @@ describe('McpCatalogCreditTools', () => {
       effectiveFrom: NOW,
       effectiveTo: null,
     };
-    catalog.listPriceHistory.mockResolvedValue({ items: [price], nextCursor: null });
+    // Newest first: one that only begins later, and the one in force until then.
+    const LATER = new Date('9999-01-01T00:00:00Z');
+    const items = [{ ...price, id: 'pr-2', inputMicroCentsPerToken: 99n, effectiveFrom: LATER }, { ...price, effectiveTo: LATER }];
+    catalog.listPriceHistory.mockResolvedValue({ items, nextCursor: null });
     catalog.setCurrentPrice.mockResolvedValue(price);
 
-    expect((await tools.getModelPrices({ modelId: MODEL_ID })).items).toHaveLength(1);
+    expect((await tools.getModelPrices({ modelId: MODEL_ID })).items).toHaveLength(2);
     const preview = await tools.setModelPrice({
       modelId: MODEL_ID,
       inputMicroCentsPerToken: '12',
@@ -189,7 +192,7 @@ describe('McpCatalogCreditTools', () => {
       cacheReadMicroCentsPerToken: '3',
       dryRun: true,
     });
-    expect(preview).toMatchObject({ dryRun: true, modelId: MODEL_ID });
+    expect(preview).toMatchObject({ dryRun: true, modelId: MODEL_ID, currentPrice: { inputMicroCentsPerToken: '10' } });
     expect(catalog.setCurrentPrice).not.toHaveBeenCalled();
 
     await tools.setModelPrice({

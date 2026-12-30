@@ -228,15 +228,15 @@ export class CreditThresholdEvaluatorService {
 
   /**
    * Re-enqueue DELIVER_CREDIT_ALERT for any credit_alert_state row whose
-   * delivered_at is still NULL — i.e. svc has not taken it yet (svc was away
-   * for longer than the job tried, job crash, BullMQ outage, the
+   * delivered_at is still NULL — i.e. somebody has not got the email yet (the
+   * mail server was away for longer than the job tried, job crash, BullMQ outage, the
    * fire-then-enqueue gap between evaluate()'s claim INSERT and jobs.add()),
    * or it is an OVERAGE_CLOSED row, which only this sweep sends. The deterministic jobId
    * (identical construction to evaluate()'s) makes a re-enqueue idempotent
    * against a job still sitting in the queue.
    *
-   * TOK-BUG-005/TOK-BUG-011: delivered_at is stamped as soon as svc took the
-   * alert, BEFORE the optional webhook is attempted — so
+   * delivered_at is stamped as soon as the emails are
+   * out, BEFORE the optional webhook is attempted — so
    * a permanently-down webhook no longer keeps a row perpetually undelivered
    * here. Once delivered_at is set, this sweep leaves the row alone even if
    * BullMQ's own bounded webhook retry (attempts:6) has separately exhausted
