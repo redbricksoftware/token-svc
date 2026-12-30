@@ -120,6 +120,8 @@ NODE_OPTIONS=--experimental-vm-modules npm test
 npm run audit:gate
 ```
 
+The page of the MCP app (`mcp-app/`) is committed ready-built in `src/ai/mcp-app/assets`. After a change in `mcp-app/`, run `npm run build:mcp-app` and commit the result.
+
 ## License
 
 [MIT](./LICENSE)
