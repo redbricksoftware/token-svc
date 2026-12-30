@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '25'
+          node-version: '26'
           cache: npm
       - name: Install deps (retry — git-dep prepares are network-heavy, hit ECONNRESET)
         run: |
@@ -48,6 +48,8 @@ jobs:
           PUBLIC_BASE_URL: http://localhost:3001
         run: npm test
       - run: npm run lint
+      # `npm run build` uses the committed page of the MCP app, so it must match its source.
+      - run: npm run build:mcp-app && git diff --exit-code --stat -- src/ai/mcp-app/assets
 
   audit:
     name: audit-gate (prod-dependency high/critical)
@@ -58,7 +60,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '25'
+          node-version: '26'
           cache: npm
       - name: Install deps (retry — git-dep prepares are network-heavy, hit ECONNRESET)
         run: |
@@ -81,7 +83,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '25'
+          node-version: '26'
           cache: npm
       - name: Install deps (retry — git-dep prepares are network-heavy, hit ECONNRESET)
         run: |
@@ -104,7 +106,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '25'
+          node-version: '26'
           cache: npm
       - name: Install deps (retry — git-dep prepares are network-heavy, hit ECONNRESET)
         run: |
