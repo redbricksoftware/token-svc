@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, type Repository } from 'typeorm';
 import { ENTITIES } from '../../data-source.js';
 import { MIGRATIONS } from '../../migrations/index.js';
-import { Organization } from '../../organizations/entities/organization.entity.js';
 import { OrgCreditPolicy } from '../../organizations/entities/org-credit-policy.entity.js';
 import { CreditPolicyService } from './credit-policy.service.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 /**
  * FLUX-UX-1 C1 — real-Postgres coverage for migration 1781110000000's four
@@ -31,7 +31,6 @@ jest.setTimeout(180_000);
 let infra: { databaseUrl: string; redisUrl: string };
 let ds: DataSource;
 let svc: CreditPolicyService;
-let orgRepo: Repository<Organization>;
 let policyRepo: Repository<OrgCreditPolicy>;
 let orgId: string;
 
@@ -41,7 +40,6 @@ beforeAll(async () => {
   await ds.initialize();
   await ds.runMigrations();
 
-  orgRepo = ds.getRepository(Organization);
   policyRepo = ds.getRepository(OrgCreditPolicy);
   svc = new CreditPolicyService(policyRepo);
 }, 120_000);
@@ -51,8 +49,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  const org = await orgRepo.save(orgRepo.create({ name: `velocity-caps-test-${randomUUID()}` }));
-  orgId = org.id;
+  ({ id: orgId } = await seedOrganization(ds, { name: `velocity-caps-test-${randomUUID()}` }));
 });
 
 it('migration 1781110000000 adds all four columns as NULLABLE bigint with no default', async () => {

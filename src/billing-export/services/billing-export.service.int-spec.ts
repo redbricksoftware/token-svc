@@ -34,6 +34,7 @@ import { BillingExportService } from './billing-export.service.js';
 import { StartupReconcilerService } from './startup-reconciler.service.js';
 import { SignedUrlService } from './signed-url.service.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -91,8 +92,7 @@ describe('BillingExportService (int)', () => {
     await ds.query(`TRUNCATE billing_export_runs, usage_events RESTART IDENTITY CASCADE`);
     await ds.query(`DELETE FROM organizations`);
 
-    const orgResult: Array<{ id: string }> = await ds.query(`INSERT INTO organizations (name, currency) VALUES ($1, $2) RETURNING id`, ['Billing Export Test Org', 'USD']);
-    orgId = orgResult[0].id;
+    ({ id: orgId } = await seedOrganization(ds, { name: 'Billing Export Test Org', currency: 'USD' }));
 
     // Pull two distinct seeded models + their current prices.
     const claudeRows: Array<{ model_id: string; price_id: string }> = await ds.query(
@@ -121,9 +121,9 @@ describe('BillingExportService (int)', () => {
   async function insertEvent(modelId: string, priceId: string, occurredAt: string, costCents: number): Promise<void> {
     await ds.query(
       `INSERT INTO usage_events
-         (org_id, occurred_at, name, model_id, model_price_id,
+         (org_id, billing_org_id, occurred_at, name, model_id, model_price_id,
           input_tokens, output_tokens, cost_cents)
-       VALUES ($1, $2, 'test', $3, $4, 100, 100, $5)`,
+       VALUES ($1, $1, $2, 'test', $3, $4, 100, 100, $5)`,
       [orgId, occurredAt, modelId, priceId, costCents],
     );
   }
@@ -501,7 +501,7 @@ describe('BillingExportService (int)', () => {
     });
 
     it('only the runs of one organization, page by page', async () => {
-      const [{ id: other }] = await ds.query<Array<{ id: string }>>(`INSERT INTO organizations (name) VALUES ('Other') RETURNING id`);
+      const { id: other } = await seedOrganization(ds, { name: 'Other' });
       const month = (m: number) => new Date(Date.UTC(2024, m, 1));
       const first = await insertRun({ orgId, periodStart: month(0), status: 'delivered', createdAt: '2024-01-31T00:00:00Z' });
       await insertRun({ orgId: other, periodStart: month(0), status: 'delivered', createdAt: '2024-02-01T00:00:00Z' });

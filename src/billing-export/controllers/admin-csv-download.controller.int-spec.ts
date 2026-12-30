@@ -30,6 +30,7 @@ import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { redisTestProvider } from '../../../test/helpers/redis-test-provider.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -99,8 +100,7 @@ describe('AdminCsvDownloadController (int)', () => {
     await ds.query(`TRUNCATE billing_export_runs, usage_events RESTART IDENTITY CASCADE`);
     await ds.query(`DELETE FROM organizations`);
 
-    const orgRows: Array<{ id: string }> = await ds.query(`INSERT INTO organizations (name, currency) VALUES ($1, $2) RETURNING id`, ['CSV Download Test Org', 'USD']);
-    orgId = orgRows[0].id;
+    ({ id: orgId } = await seedOrganization(ds, { name: 'CSV Download Test Org', currency: 'USD' }));
 
     const claudeRows: Array<{ model_id: string; price_id: string }> = await ds.query(
       `SELECT m.id AS model_id, mp.id AS price_id
@@ -124,8 +124,8 @@ describe('AdminCsvDownloadController (int)', () => {
   async function insertEvent(occurredAt: string, name: string, costCents: number): Promise<void> {
     await ds.query(
       `INSERT INTO usage_events
-         (org_id, occurred_at, name, model_id, model_price_id, cost_cents, billing_export_run_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+         (org_id, billing_org_id, occurred_at, name, model_id, model_price_id, cost_cents, billing_export_run_id)
+       VALUES ($1, $1, $2, $3, $4, $5, $6, $7)`,
       [orgId, occurredAt, name, modelClaudeId, priceClaudeId, costCents, exportId],
     );
   }

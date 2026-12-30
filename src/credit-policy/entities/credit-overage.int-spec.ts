@@ -3,10 +3,10 @@ import { ENTITIES } from '../../data-source.js';
 import { MIGRATIONS } from '../../migrations/index.js';
 import { CreditPeriodClose } from '../../credit/entities/credit-period-close.entity.js';
 import { CreditOverage } from './credit-overage.entity.js';
-import { Organization } from '../../organizations/entities/organization.entity.js';
 import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditOverageStatusENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -25,8 +25,7 @@ afterAll(async () => {
 });
 
 it('round-trips a PENDING credit_overage row', async () => {
-  const orgRepo = ds.getRepository(Organization);
-  const org = await orgRepo.save(orgRepo.create({ name: 'Overageco', currency: 'USD' }));
+  const org = await seedOrganization(ds, { name: 'Overageco', currency: 'USD' });
   const repo = ds.getRepository(CreditOverage);
   const saved = await repo.save(
     repo.create({
@@ -50,8 +49,7 @@ it('round-trips a PENDING credit_overage row', async () => {
 });
 
 it('lets C stamp a PENDING row INVOICED with a stripe invoice line ref', async () => {
-  const orgRepo = ds.getRepository(Organization);
-  const org = await orgRepo.save(orgRepo.create({ name: 'Invoiceco', currency: 'USD' }));
+  const org = await seedOrganization(ds, { name: 'Invoiceco', currency: 'USD' });
   const repo = ds.getRepository(CreditOverage);
   const saved = await repo.save(
     repo.create({
@@ -72,7 +70,7 @@ it('lets C stamp a PENDING row INVOICED with a stripe invoice line ref', async (
 });
 
 it('holds one row per org, period and close; a row from before closes does not count', async () => {
-  const org = await ds.getRepository(Organization).save({ name: 'Dupeco', currency: 'USD' });
+  const org = await seedOrganization(ds, { name: 'Dupeco', currency: 'USD' });
   const period = { orgId: org.id, periodKey: '2026-09', periodStart: new Date('2026-09-01T00:00:00.000Z'), periodEnd: new Date('2026-10-01T00:00:00.000Z'), billingMode: BillingModeENUM.POSTPAID };
   const close = await ds.getRepository(CreditPeriodClose).save(ds.getRepository(CreditPeriodClose).create(period));
   const repo = ds.getRepository(CreditOverage);

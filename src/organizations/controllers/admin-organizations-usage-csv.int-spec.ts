@@ -33,7 +33,9 @@ import { AdminApiKeyGuard } from '../../auth/guards/admin-api-key.guard.js';
 import { ApiKeyThrottlerGuard } from '../../auth/throttler/api-key-throttler.guard.js';
 import { ApiKeyService } from '../../auth/services/api-key.service.js';
 import { UsageService } from '../../usage/services/usage.service.js';
+import { adminGuardStub } from '../../../test/helpers/adminGuardStub.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -71,7 +73,7 @@ describe('AdminOrganizationsController GET :id/usage.csv (int)', () => {
       ],
     })
       .overrideGuard(AdminApiKeyGuard)
-      .useValue({ canActivate: () => true })
+      .useValue(adminGuardStub)
       .overrideGuard(ApiKeyThrottlerGuard)
       .useValue({ canActivate: () => true })
       .compile();
@@ -93,8 +95,7 @@ describe('AdminOrganizationsController GET :id/usage.csv (int)', () => {
     await ds.query(`TRUNCATE usage_events RESTART IDENTITY CASCADE`);
     await ds.query(`DELETE FROM organizations`);
 
-    const orgRows: Array<{ id: string }> = await ds.query(`INSERT INTO organizations (name, currency) VALUES ($1, $2) RETURNING id`, ['Usage CSV Test Org', 'USD']);
-    orgId = orgRows[0].id;
+    ({ id: orgId } = await seedOrganization(ds, { name: 'Usage CSV Test Org', currency: 'USD' }));
 
     const claudeRows: Array<{ model_id: string; price_id: string }> = await ds.query(
       `SELECT m.id AS model_id, mp.id AS price_id
@@ -108,8 +109,8 @@ describe('AdminOrganizationsController GET :id/usage.csv (int)', () => {
 
   async function insertEvent(occurredAt: string, name: string, costCents: number): Promise<void> {
     await ds.query(
-      `INSERT INTO usage_events (org_id, occurred_at, name, model_id, model_price_id, cost_cents)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
+      `INSERT INTO usage_events (org_id, billing_org_id, occurred_at, name, model_id, model_price_id, cost_cents)
+       VALUES ($1, $1, $2, $3, $4, $5, $6)`,
       [orgId, occurredAt, name, modelClaudeId, priceClaudeId, costCents],
     );
   }

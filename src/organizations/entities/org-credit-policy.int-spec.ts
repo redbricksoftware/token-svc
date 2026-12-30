@@ -2,10 +2,10 @@ import { DataSource } from 'typeorm';
 import { ENTITIES } from '../../data-source.js';
 import { MIGRATIONS } from '../../migrations/index.js';
 import { OrgCreditPolicy } from './org-credit-policy.entity.js';
-import { Organization } from './organization.entity.js';
 import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 let infra: { databaseUrl: string; redisUrl: string };
 let ds: DataSource;
@@ -20,8 +20,7 @@ afterAll(async () => {
 });
 
 it('round-trips a policy with defaults and int[] thresholds', async () => {
-  const orgRepo = ds.getRepository(Organization);
-  const org = await orgRepo.save(orgRepo.create({ name: 'Acme', currency: 'USD' }));
+  const org = await seedOrganization(ds, { name: 'Acme', currency: 'USD' });
   const repo = ds.getRepository(OrgCreditPolicy);
   const saved = await repo.save(
     repo.create({
@@ -44,8 +43,7 @@ it('round-trips a policy with defaults and int[] thresholds', async () => {
 });
 
 it('applies column defaults when optional fields are omitted', async () => {
-  const orgRepo = ds.getRepository(Organization);
-  const org = await orgRepo.save(orgRepo.create({ name: 'Defaultco', currency: 'USD' }));
+  const org = await seedOrganization(ds, { name: 'Defaultco', currency: 'USD' });
   const repo = ds.getRepository(OrgCreditPolicy);
   await repo.save(repo.create({ orgId: org.id }));
   const found = await repo.findOneByOrFail({ orgId: org.id });

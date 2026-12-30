@@ -19,6 +19,7 @@ import { redisTestProvider } from '../../../test/helpers/redis-test-provider.js'
 import { ApiKeyThrottlerModule } from './api-key-throttler.module.js';
 import { ApiKeyThrottlerGuard } from './api-key-throttler.guard.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 // Test analogue of the production global RedisModule. The dynamic
 // ThrottlerStorageRedisModule needs REDIS_CLIENT to be globally visible.
@@ -84,8 +85,7 @@ describe('ApiKeyThrottler (int)', () => {
 
     apiKeys = module.get(ApiKeyService);
     const ds = module.get(DataSource);
-    const inserted: Array<{ id: string }> = await ds.query(`INSERT INTO organizations (name) VALUES ($1) RETURNING id`, ['Throttler Test Org']);
-    orgId = inserted[0].id;
+    ({ id: orgId } = await seedOrganization(ds, { name: 'Throttler Test Org' }));
   });
 
   afterAll(async () => {

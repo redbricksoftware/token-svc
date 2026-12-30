@@ -2,8 +2,8 @@ import { DataSource } from 'typeorm';
 import { ENTITIES } from '../../data-source.js';
 import { MIGRATIONS } from '../../migrations/index.js';
 import { CreditAlertState } from './credit-alert-state.entity.js';
-import { Organization } from '../../organizations/entities/organization.entity.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -22,8 +22,7 @@ afterAll(async () => {
 });
 
 it('round-trips a fired credit_alert_state row', async () => {
-  const orgRepo = ds.getRepository(Organization);
-  const org = await orgRepo.save(orgRepo.create({ name: 'Alertco', currency: 'USD' }));
+  const org = await seedOrganization(ds, { name: 'Alertco', currency: 'USD' });
   const repo = ds.getRepository(CreditAlertState);
   const saved = await repo.save(
     repo.create({
@@ -42,8 +41,7 @@ it('round-trips a fired credit_alert_state row', async () => {
 });
 
 it('dedups: first INSERT … ON CONFLICT DO NOTHING RETURNING 1 yields a row; the duplicate yields []', async () => {
-  const orgRepo = ds.getRepository(Organization);
-  const org = await orgRepo.save(orgRepo.create({ name: 'Dedupco', currency: 'USD' }));
+  const org = await seedOrganization(ds, { name: 'Dedupco', currency: 'USD' });
 
   const first: Array<{ '?column?': number }> = await ds.query(
     `INSERT INTO credit_alert_state (org_id, period_key, threshold_kind)
@@ -65,8 +63,7 @@ it('dedups: first INSERT … ON CONFLICT DO NOTHING RETURNING 1 yields a row; th
 });
 
 it('lets a delivery service stamp delivered_at on an already-fired row', async () => {
-  const orgRepo = ds.getRepository(Organization);
-  const org = await orgRepo.save(orgRepo.create({ name: 'Deliverco', currency: 'USD' }));
+  const org = await seedOrganization(ds, { name: 'Deliverco', currency: 'USD' });
   const repo = ds.getRepository(CreditAlertState);
   const saved = await repo.save(
     repo.create({

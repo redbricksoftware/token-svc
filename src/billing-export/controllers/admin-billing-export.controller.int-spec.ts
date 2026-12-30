@@ -33,7 +33,9 @@ import { BillingExportRun } from '../entities/billing-export-run.entity.js';
 import { BillingExportService } from '../services/billing-export.service.js';
 import { SignedUrlService } from '../services/signed-url.service.js';
 import { AdminBillingExportController } from './admin-billing-export.controller.js';
+import { adminGuardStub } from '../../../test/helpers/adminGuardStub.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -83,7 +85,7 @@ describe('AdminBillingExportController (int)', () => {
       providers: [BillingExportService, SignedUrlService, redisTestProvider()],
     })
       .overrideGuard(AdminApiKeyGuard)
-      .useValue({ canActivate: () => true })
+      .useValue(adminGuardStub)
       .overrideGuard(ApiKeyThrottlerGuard)
       .useValue({ canActivate: () => true })
       .compile();
@@ -108,8 +110,7 @@ describe('AdminBillingExportController (int)', () => {
     await ds.query(`TRUNCATE billing_export_runs, usage_events RESTART IDENTITY CASCADE`);
     await ds.query(`DELETE FROM organizations`);
 
-    const orgRows: Array<{ id: string }> = await ds.query(`INSERT INTO organizations (name, currency) VALUES ($1, $2) RETURNING id`, ['Manual Rerun Test Org', 'USD']);
-    orgId = orgRows[0].id;
+    ({ id: orgId } = await seedOrganization(ds, { name: 'Manual Rerun Test Org', currency: 'USD' }));
 
     await queue.drain(true);
     await queue.clean(0, 1000, 'completed');

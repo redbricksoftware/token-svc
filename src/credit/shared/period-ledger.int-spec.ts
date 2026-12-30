@@ -24,8 +24,8 @@ interface Event {
 async function orgWith(events: Event[]): Promise<string> {
   const orgId = await k.org();
   await k.ds.query(
-    `INSERT INTO usage_events (org_id, occurred_at, admitted_at, credits_charged_micro, name, model_id, model_price_id, cost_cents)
-     SELECT $1, e.o, e.a, e.c, 'x', p.model_id, p.id, 0
+    `INSERT INTO usage_events (org_id, billing_org_id, occurred_at, admitted_at, credits_charged_micro, name, model_id, model_price_id, cost_cents)
+     SELECT $1, $1, e.o, e.a, e.c, 'x', p.model_id, p.id, 0
      FROM unnest($2::timestamptz[], $3::timestamptz[], $4::bigint[]) AS e(o, a, c), (SELECT id, model_id FROM model_prices LIMIT 1) p`,
     [orgId, events.map((e) => at(e.occurred)), events.map((e) => (e.admitted === null ? null : at(e.admitted))), events.map((e) => e.credits)],
   );

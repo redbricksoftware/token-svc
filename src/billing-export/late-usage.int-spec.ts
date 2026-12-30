@@ -3,6 +3,7 @@ import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { DataSource } from 'typeorm';
 import { acquireIntInfra } from '../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../test/helpers/seedOrganization.js';
 import { ModelPrice } from '../catalog/entities/model-price.entity.js';
 import { Llm } from '../catalog/entities/llm.entity.js';
 import { Model } from '../catalog/entities/model.entity.js';
@@ -49,12 +50,12 @@ describe('usage that arrives after the export of its month (int, D97)', () => {
   beforeEach(async () => {
     await ds.query(`TRUNCATE billing_export_runs, usage_events CASCADE`);
     await ds.query(`DELETE FROM organizations`);
-    [{ id: orgId }] = await ds.query<Array<{ id: string }>>(`INSERT INTO organizations (name, billing_export_day_of_month) VALUES ('Org', 1) RETURNING id`);
+    ({ id: orgId } = await seedOrganization(ds, { name: 'Org', billingExportDayOfMonth: 1 }));
   });
 
   const use = async (day: string, cents: number, em: Pick<DataSource, 'query'> = ds, waivedReason: string | null = null) => {
     const id = randomUUID();
-    await em.query(`INSERT INTO usage_events (id, org_id, occurred_at, name, model_id, model_price_id, input_tokens, cost_cents, billable, waived_reason) VALUES ($1, $2, $3, 'step', $4, $5, 10, $6, $7, $8)`, [
+    await em.query(`INSERT INTO usage_events (id, org_id, billing_org_id, occurred_at, name, model_id, model_price_id, input_tokens, cost_cents, billable, waived_reason) VALUES ($1, $2, $2, $3, 'step', $4, $5, 10, $6, $7, $8)`, [
       id,
       orgId,
       `${day}T12:00:00Z`,

@@ -3,13 +3,13 @@ import { DataSource, type Repository } from 'typeorm';
 import { CreditGrantSourceENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { ENTITIES } from '../../data-source.js';
 import { MIGRATIONS } from '../../migrations/index.js';
-import { Organization } from '../../organizations/entities/organization.entity.js';
 import { CreditGrant } from '../entities/credit-grant.entity.js';
 import { CreditGrantService } from './credit-grant.service.js';
 import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { resolveBillingPeriod } from '../../shared/credit-period.helpers.js';
 import { CreditLedgerService } from './credit-ledger.service.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -17,7 +17,6 @@ let infra: { databaseUrl: string; redisUrl: string };
 let ds: DataSource;
 let svc: CreditGrantService;
 let grantRepo: Repository<CreditGrant>;
-let orgRepo: Repository<Organization>;
 let orgId: string;
 
 beforeAll(async () => {
@@ -27,7 +26,6 @@ beforeAll(async () => {
   await ds.runMigrations();
 
   grantRepo = ds.getRepository(CreditGrant);
-  orgRepo = ds.getRepository(Organization);
   svc = new CreditGrantService(grantRepo);
 }, 120_000);
 
@@ -38,8 +36,7 @@ afterAll(async () => {
 beforeEach(async () => {
   // credit_grants.org_id FKs organizations(id) — seed a fresh org per test so
   // rows/counts are isolated (avoids cross-test idempotency-key collisions).
-  const org = await orgRepo.save(orgRepo.create({ name: `credit-grant-test-${randomUUID()}` }));
-  orgId = org.id;
+  ({ id: orgId } = await seedOrganization(ds, { name: `credit-grant-test-${randomUUID()}` }));
 });
 
 it('persists a grant with bigint amountCredits round-tripped', async () => {
@@ -183,8 +180,8 @@ describe('negative ADJUSTMENT clawback (TOK-QUAL-005)', () => {
     // 100 granted, 60 already spent -> only 40 is clawable.
     await svc.grant({ orgId, source: CreditGrantSourceENUM.PROMO, amountCredits: 100n });
     await ds.query(
-      `INSERT INTO usage_events (org_id, occurred_at, name, model_id, model_price_id, input_tokens, output_tokens, cost_cents, credits_charged_micro, billable)
-       SELECT $1, now(), 'spend', m.id, p.id, 1, 0, 60, 60000000, true
+      `INSERT INTO usage_events (org_id, billing_org_id, occurred_at, name, model_id, model_price_id, input_tokens, output_tokens, cost_cents, credits_charged_micro, billable)
+       SELECT $1, $1, now(), 'spend', m.id, p.id, 1, 0, 60, 60000000, true
          FROM models m JOIN model_prices p ON p.model_id = m.id AND p.effective_to IS NULL
         WHERE m.slug = 'claude-sonnet-5-6' LIMIT 1`,
       [orgId],

@@ -24,6 +24,7 @@ import { IntegrityCheckService } from './integrity-check.service.js';
 import { redisTestProvider } from '../../../test/helpers/redis-test-provider.js';
 import { REDIS_CLIENT } from '../../shared/redis.client.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -81,8 +82,7 @@ describe('IntegrityCheckService (int)', () => {
     await ds.query(`TRUNCATE usage_events, usage_rollups RESTART IDENTITY CASCADE`);
     await ds.query(`DELETE FROM organizations`);
 
-    const orgResult: Array<{ id: string }> = await ds.query(`INSERT INTO organizations (name, currency) VALUES ($1, $2) RETURNING id`, ['Integrity Test Org', 'USD']);
-    orgId = orgResult[0].id;
+    ({ id: orgId } = await seedOrganization(ds, { name: 'Integrity Test Org', currency: 'USD' }));
 
     // Reuse the seed-catalog migration's models, but to be safe, fetch one.
     const modelRows: Array<{ id: string }> = await ds.query(`SELECT id FROM models LIMIT 1`);
@@ -103,10 +103,10 @@ describe('IntegrityCheckService (int)', () => {
     for (const c of costsCents) {
       await ds.query(
         `INSERT INTO usage_events (
-           org_id, occurred_at, name, model_id, model_price_id,
+           org_id, billing_org_id, occurred_at, name, model_id, model_price_id,
            input_tokens, output_tokens, cache_write_tokens, cache_read_tokens,
            cost_cents
-         ) VALUES ($1, $2, 'evt', $3, $4, 0, 0, 0, 0, $5)`,
+         ) VALUES ($1, $1, $2, 'evt', $3, $4, 0, 0, 0, 0, $5)`,
         [orgId, occurredAt, modelId, modelPriceId, c],
       );
       sum += BigInt(c);

@@ -4,17 +4,16 @@ import { BillingModeENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { CreditBillingPeriodENUM } from '@redbricksoftware/token-svc-sdk/types';
 import { ENTITIES } from '../../data-source.js';
 import { MIGRATIONS } from '../../migrations/index.js';
-import { Organization } from '../../organizations/entities/organization.entity.js';
 import { OrgCreditPolicy } from '../../organizations/entities/org-credit-policy.entity.js';
 import { CreditPolicyService } from './credit-policy.service.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
 let infra: { databaseUrl: string; redisUrl: string };
 let ds: DataSource;
 let svc: CreditPolicyService;
-let orgRepo: Repository<Organization>;
 let orgId: string;
 
 beforeAll(async () => {
@@ -23,7 +22,6 @@ beforeAll(async () => {
   await ds.initialize();
   await ds.runMigrations();
 
-  orgRepo = ds.getRepository(Organization);
   svc = new CreditPolicyService(ds.getRepository(OrgCreditPolicy));
 }, 120_000);
 
@@ -34,8 +32,7 @@ afterAll(async () => {
 beforeEach(async () => {
   // org_credit_policy.org_id FKs organizations(id) — seed a fresh org per
   // test so rows are isolated across tests.
-  const org = await orgRepo.save(orgRepo.create({ name: `credit-policy-test-${randomUUID()}` }));
-  orgId = org.id;
+  ({ id: orgId } = await seedOrganization(ds, { name: `credit-policy-test-${randomUUID()}` }));
 });
 
 it('getForOrg returns a PREPAID/MONTHLY default with [80,95] thresholds when no row exists', async () => {

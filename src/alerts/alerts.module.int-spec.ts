@@ -8,6 +8,7 @@ import { AlertState } from './entities/alert-state.entity.js';
 import { Organization } from '../organizations/entities/organization.entity.js';
 import { QUEUE_NAME } from '../jobs/queue.constants.js';
 import { acquireIntInfra } from '../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -45,8 +46,7 @@ describe('AlertsModule (int)', () => {
     await module.init();
 
     // Seed an org for FK references in alert_delivery_log.
-    const result: Array<{ id: string }> = await ds.query(`INSERT INTO organizations (name) VALUES ($1) RETURNING id`, ['Alerts Test Org']);
-    orgId = result[0].id;
+    ({ id: orgId } = await seedOrganization(ds, { name: 'Alerts Test Org' }));
   });
 
   afterAll(async () => {

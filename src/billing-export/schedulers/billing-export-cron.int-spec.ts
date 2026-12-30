@@ -44,6 +44,7 @@ import { SignedUrlService } from '../services/signed-url.service.js';
 import { BillingExportCron } from './billing-export-cron.js';
 import { startOfMonthUTC } from '../../shared/period.helpers.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -140,9 +141,9 @@ describe('BillingExportCron (int)', () => {
   async function insertEvent(orgId: string, occurredAt: string, costCents = 100): Promise<void> {
     await ds.query(
       `INSERT INTO usage_events
-         (org_id, occurred_at, name, model_id, model_price_id,
+         (org_id, billing_org_id, occurred_at, name, model_id, model_price_id,
           input_tokens, output_tokens, cost_cents)
-       VALUES ($1, $2, 'test', $3, $4, 100, 100, $5)`,
+       VALUES ($1, $1, $2, 'test', $3, $4, 100, 100, $5)`,
       [orgId, occurredAt, modelClaudeId, priceClaudeId, costCents],
     );
   }
@@ -156,27 +157,14 @@ describe('BillingExportCron (int)', () => {
 
   it('triggers only the active org whose billing_export_day_of_month matches today UTC', async () => {
     // Org A: matches today, active, has events → expect trigger.
-    const aRows: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Org A — match active', 'USD', true, todayUtcDay],
-    );
-    const orgAId = aRows[0].id;
+    const { id: orgAId } = await seedOrganization(ds, { name: 'Org A — match active', currency: 'USD', isActive: true, billingExportDayOfMonth: todayUtcDay });
     await insertLastMonthEvent(orgAId);
 
     // Org B: different day, active → expect skip.
-    await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-       VALUES ($1, $2, $3, $4)`,
-      ['Org B — wrong day', 'USD', true, otherDay],
-    );
+    await seedOrganization(ds, { name: 'Org B — wrong day', currency: 'USD', isActive: true, billingExportDayOfMonth: otherDay });
 
     // Org C: matches today, INACTIVE → expect skip.
-    await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-       VALUES ($1, $2, $3, $4)`,
-      ['Org C — inactive', 'USD', false, todayUtcDay],
-    );
+    await seedOrganization(ds, { name: 'Org C — inactive', currency: 'USD', isActive: false, billingExportDayOfMonth: todayUtcDay });
 
     const result = await cron.run(today);
     expect(result.orgsTriggered).toBe(1);
@@ -198,12 +186,7 @@ describe('BillingExportCron (int)', () => {
   it('token-svc-03-F6: future-day org WITH events is NOT catch-up-fired before its configured day', async () => {
     // Org configured for a day still in the future this month, active, WITH events
     // for the prior period and no existing billing_export_runs row.
-    const rows: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Org — future day with events', 'USD', true, futureDay],
-    );
-    const orgId = rows[0].id;
+    const { id: orgId } = await seedOrganization(ds, { name: 'Org — future day with events', currency: 'USD', isActive: true, billingExportDayOfMonth: futureDay });
     await insertLastMonthEvent(orgId);
 
     const result = await cron.run(today);
@@ -218,12 +201,7 @@ describe('BillingExportCron (int)', () => {
 
   // BILL-12: zero-usage orgs skipped (no $0 webhook).
   it('BILL-12: skips an org with 0 usage events for the period', async () => {
-    const aRows: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Org — zero usage', 'USD', true, todayUtcDay],
-    );
-    const orgId = aRows[0].id;
+    const { id: orgId } = await seedOrganization(ds, { name: 'Org — zero usage', currency: 'USD', isActive: true, billingExportDayOfMonth: todayUtcDay });
     // NO events inserted.
 
     const result = await cron.run(today);
@@ -237,12 +215,7 @@ describe('BillingExportCron (int)', () => {
   // BILL-13: one erroring org does not abort the entire run.
   it('BILL-13: one bad org does not abort processing of other orgs', async () => {
     // Org A: valid, matches today, has events — should be triggered.
-    const aRows: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Org A — valid', 'USD', true, todayUtcDay],
-    );
-    const orgAId = aRows[0].id;
+    const { id: orgAId } = await seedOrganization(ds, { name: 'Org A — valid', currency: 'USD', isActive: true, billingExportDayOfMonth: todayUtcDay });
     await insertLastMonthEvent(orgAId);
 
     // Org B: also matches today and HAS events, so it reaches enqueueIfMissing
@@ -251,12 +224,7 @@ describe('BillingExportCron (int)', () => {
     // .ts:92-96 exists to guard). Spy on BillingExportService.enqueueIfMissing to
     // reject ONLY for Org B, simulating a genuine per-org failure (TOKSVC-TEST-006/007
     // — the prior version of this test never injected a real error).
-    const bRows: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Org B — enqueue throws', 'USD', true, todayUtcDay],
-    );
-    const orgBId = bRows[0].id;
+    const { id: orgBId } = await seedOrganization(ds, { name: 'Org B — enqueue throws', currency: 'USD', isActive: true, billingExportDayOfMonth: todayUtcDay });
     await insertLastMonthEvent(orgBId);
 
     const billingExport = module.get<BillingExportService>(BillingExportService);
@@ -298,12 +266,7 @@ describe('BillingExportCron (int)', () => {
   // and no existing run row for the period.
   it('H48: catch-up sweep does NOT create a run for an org whose billing day does not match today', async () => {
     // Insert an org whose export day is otherDay (guaranteed ≠ todayUtcDay).
-    const rows: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Org — wrong-day catch-up', 'USD', true, otherDay],
-    );
-    const orgId = rows[0].id;
+    const { id: orgId } = await seedOrganization(ds, { name: 'Org — wrong-day catch-up', currency: 'USD', isActive: true, billingExportDayOfMonth: otherDay });
     // Give it last-month events so the zero-usage guard doesn't short-circuit.
     await insertLastMonthEvent(orgId);
     // No billing_export_runs row for this org — the catch-up sweep will see it as
@@ -325,12 +288,7 @@ describe('BillingExportCron (int)', () => {
   // Skipped only on the 1st of the month (no past day exists within the current month).
   it('H48 recovery: catch-up fires for an org whose billing day already passed this month (missed export)', async () => {
     // pastDay < todayUtcDay — the configured export day has already come and gone.
-    const rows: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Org — past day recovery', 'USD', true, pastDay],
-    );
-    const orgId = rows[0].id;
+    const { id: orgId } = await seedOrganization(ds, { name: 'Org — past day recovery', currency: 'USD', isActive: true, billingExportDayOfMonth: pastDay });
     await insertLastMonthEvent(orgId);
     // No billing_export_runs row — simulates the service being down on pastDay.
 
@@ -346,7 +304,7 @@ describe('BillingExportCron (int)', () => {
   });
 
   it('recovers a month that was missed as a whole, whatever the export day, and once only (003-04)', async () => {
-    const [{ id }] = await ds.query<Array<{ id: string }>>(`INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month) VALUES ('Org — missed months', 'USD', true, $1) RETURNING id`, [futureDay]);
+    const { id } = await seedOrganization(ds, { name: 'Org — missed months', currency: 'USD', isActive: true, billingExportDayOfMonth: futureDay });
     // Today is 2031-01-15 and the export day the 16th: December is not due, the two before are, September is too old.
     for (const month of ['2030-12', '2030-11', '2030-10', '2030-09']) await insertEvent(id, `${month}-10T00:00:00Z`);
 
@@ -363,12 +321,7 @@ describe('BillingExportCron (int)', () => {
   // Skipped only when today >= 28 (no safe future day in [1,28]).
   it('H48 no-premature: catch-up does NOT fire for an org whose billing day is still in the future this month', async () => {
     // futureDay > todayUtcDay — the configured export day has not come yet.
-    const rows: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Org — future day no premature', 'USD', true, futureDay],
-    );
-    const orgId = rows[0].id;
+    const { id: orgId } = await seedOrganization(ds, { name: 'Org — future day no premature', currency: 'USD', isActive: true, billingExportDayOfMonth: futureDay });
     await insertLastMonthEvent(orgId);
     // No billing_export_runs row.
 
@@ -389,12 +342,7 @@ describe('BillingExportCron (int)', () => {
   // matches the clamped day. This is exercised indirectly — the unit test covers
   // the math; here we just verify the cron doesn't crash with day-28 orgs.
   it('BILL-6: org with billingExportDayOfMonth=todayUtcDay has events and triggers', async () => {
-    const rows: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (name, currency, is_active, billing_export_day_of_month)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Org — today day', 'USD', true, todayUtcDay],
-    );
-    const orgId = rows[0].id;
+    const { id: orgId } = await seedOrganization(ds, { name: 'Org — today day', currency: 'USD', isActive: true, billingExportDayOfMonth: todayUtcDay });
     await insertLastMonthEvent(orgId);
 
     const result = await cron.run(today);

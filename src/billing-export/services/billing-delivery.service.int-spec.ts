@@ -42,6 +42,7 @@ import { canonicalJson } from '../utils/canonical-json.js';
 import { BREAKDOWN_SQL, BreakdownRow, mapBreakdownRows } from '../utils/breakdown-query.js';
 import { URL_PLACEHOLDER } from '../utils/url-placeholder.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -177,27 +178,22 @@ describe('BillingDeliveryService (int)', () => {
       currency?: string;
     } = {},
   ): Promise<string> {
-    const result: Array<{ id: string }> = await ds.query(
-      `INSERT INTO organizations (
-         name, billing_webhook_url, billing_webhook_secret, email_recipients, currency
-       ) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [
-        opts.name ?? 'Billing Delivery Test Org',
-        opts.billingWebhookUrl === undefined ? hookUrl() : opts.billingWebhookUrl,
-        opts.billingWebhookSecret === undefined ? SECRET : opts.billingWebhookSecret,
-        opts.emailRecipients ?? ['ops@example.com'],
-        opts.currency ?? 'USD',
-      ],
-    );
-    return result[0].id;
+    const { id } = await seedOrganization(ds, {
+      name: opts.name ?? 'Billing Delivery Test Org',
+      billingWebhookUrl: opts.billingWebhookUrl === undefined ? hookUrl() : opts.billingWebhookUrl,
+      billingWebhookSecret: opts.billingWebhookSecret === undefined ? SECRET : opts.billingWebhookSecret,
+      emailRecipients: opts.emailRecipients ?? ['ops@example.com'],
+      currency: opts.currency ?? 'USD',
+    });
+    return id;
   }
 
   async function insertEvent(modelId: string, priceId: string, occurredAt: string, costCents: number): Promise<void> {
     await ds.query(
       `INSERT INTO usage_events
-         (org_id, occurred_at, name, model_id, model_price_id,
+         (org_id, billing_org_id, occurred_at, name, model_id, model_price_id,
           input_tokens, output_tokens, cost_cents)
-       VALUES ($1, $2, 'test', $3, $4, 100, 200, $5)`,
+       VALUES ($1, $1, $2, 'test', $3, $4, 100, 200, $5)`,
       [orgId, occurredAt, modelId, priceId, costCents],
     );
   }

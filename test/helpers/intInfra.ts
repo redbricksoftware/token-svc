@@ -40,8 +40,8 @@ const CONTAINERS_FILE = path.join(moduleDir, '..', 'int', '.containers.json');
  * break parallel isolation.
  *
  * Pass `{ migrate: false }` for suites that build their OWN schema from a bare
- * database (e.g. api-key.service.int-spec, which raw-`CREATE TABLE`s an api_keys
- * table with no FK): they get an empty `int_w<id>` (no migrations, no seeds) so
+ * database (e.g. runMigrations.int-spec, which runs migrations of its own on
+ * tables of its own): they get an empty `int_w<id>` (no migrations, no seeds) so
  * their own DDL does not collide with the migrated schema.
  */
 export async function acquireIntInfra(opts: { migrate?: boolean } = {}): Promise<IntInfra> {

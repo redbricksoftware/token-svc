@@ -16,6 +16,7 @@ import { Organization } from '../../src/organizations/entities/organization.enti
 import { UsageEvent } from '../../src/usage/entities/usage-event.entity.js';
 import { UsageService } from '../../src/usage/services/usage.service.js';
 import { acquireIntInfra } from './intInfra.js';
+import { seedOrganization } from './seedOrganization.js';
 
 export const DAY = 86_400_000;
 
@@ -34,7 +35,7 @@ export async function creditKit() {
   const gate = new CreditGateService(policy, new CreditLedgerService(ds), repo(UsageEvent), repo(CreditReservation), close);
   const reservations = new CreditReservationService(ds, repo(CreditReservation), policy, close);
 
-  const org = async (): Promise<string> => (await ds.query<Array<{ id: string }>>(`INSERT INTO organizations (name) VALUES ('credit-kit') RETURNING id`))[0].id;
+  const org = async (): Promise<string> => (await seedOrganization(ds, { name: 'credit-kit' })).id;
   /** The database's clock. In a container it can be some 100 ms away from this process's. */
   const clock = async (): Promise<Date> => (await ds.query<Array<{ t: Date }>>(`SELECT clock_timestamp() AS t`))[0].t;
   // One cent per credit, so that a charge of n credits is a cost of n cents.
@@ -63,7 +64,7 @@ export async function creditKit() {
     const m = await repo(Model).findOneOrFail({ where: {} });
     const p = await repo(ModelPrice).findOneOrFail({ where: {} });
     await ds.query(
-      `INSERT INTO usage_events (org_id, name, occurred_at, model_id, model_price_id, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, cost_cents, credits_charged_micro, billable, idempotency_key) VALUES ($1, 'kit', $2, $3, $4, $5, 0, 0, 0, $5, $6, true, $7)`,
+      `INSERT INTO usage_events (org_id, billing_org_id, name, occurred_at, model_id, model_price_id, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, cost_cents, credits_charged_micro, billable, idempotency_key) VALUES ($1, $1, 'kit', $2, $3, $4, $5, 0, 0, 0, $5, $6, true, $7)`,
       [orgId, occurredAt, m.id, p.id, credits, credits * 1_000_000, randomUUID()],
     );
   };

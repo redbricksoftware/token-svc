@@ -5,6 +5,7 @@ import { ApiKey } from '../entities/api-key.entity.js';
 import { Organization } from '../../organizations/entities/organization.entity.js';
 import { ApiKeyService } from './api-key.service.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -14,21 +15,14 @@ describe('ApiKeyService (int)', () => {
   let ds: DataSource;
 
   beforeAll(async () => {
-    // Bare DB: this suite installs its own api_keys table (no org_id FK) via raw
-    // SQL below, so it must NOT start from the migrated schema (which already has
-    // the api_key_scope type and an FK-constrained api_keys table).
-    infra = await acquireIntInfra({ migrate: false });
+    infra = await acquireIntInfra();
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
           type: 'postgres',
           url: infra.databaseUrl,
           // Organization must be registered alongside ApiKey so TypeORM can
-          // resolve the ApiKey#organization relation target (ARCH-008) — this
-          // suite creates its own api_keys table via raw SQL below and never
-          // touches organizations, which is fine: synchronize:false means
-          // TypeORM only needs the metadata, not a real organizations table,
-          // since none of these queries eager-load the relation.
+          // resolve the ApiKey#organization relation target (ARCH-008).
           entities: [ApiKey, Organization],
           synchronize: false,
         }),
@@ -38,23 +32,6 @@ describe('ApiKeyService (int)', () => {
     }).compile();
     svc = moduleRef.get(ApiKeyService);
     ds = moduleRef.get(DataSource);
-    await ds.query(`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
-    await ds.query(`CREATE TYPE api_key_scope AS ENUM ('org','admin')`);
-    await ds.query(`
-      CREATE TABLE api_keys (
-        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        org_id uuid,
-        name text NOT NULL,
-        key_prefix text NOT NULL,
-        key_hash text NOT NULL,
-        key_digest text,
-        scope api_key_scope NOT NULL,
-        last_used_at timestamptz,
-        revoked_at timestamptz,
-        created_at timestamptz NOT NULL DEFAULT now(),
-        updated_at timestamptz NOT NULL DEFAULT now()
-      )
-    `);
   });
 
   afterAll(async () => {
@@ -69,7 +46,7 @@ describe('ApiKeyService (int)', () => {
   });
 
   it('verify rejects revoked keys', async () => {
-    const orgId = '00000000-0000-0000-0000-0000000000a2';
+    const { id: orgId } = await seedOrganization(ds);
     const { plaintext, record } = await svc.issue({ scope: 'org', orgId, name: 't2' });
     await svc.revoke(record.id, orgId);
     expect(await svc.verify(plaintext)).toBeNull();
@@ -100,8 +77,8 @@ describe('ApiKeyService (int)', () => {
     beforeAll(async () => {
       // Issue 1 admin key + 2 org keys for scope-filtering tests
       await svc.issue({ scope: 'admin', orgId: null, name: 'list-admin-1' });
-      await svc.issue({ scope: 'org', orgId: '00000000-0000-0000-0000-000000000001', name: 'list-org-1' });
-      await svc.issue({ scope: 'org', orgId: '00000000-0000-0000-0000-000000000002', name: 'list-org-2' });
+      await svc.issue({ scope: 'org', orgId: (await seedOrganization(ds)).id, name: 'list-org-1' });
+      await svc.issue({ scope: 'org', orgId: (await seedOrganization(ds)).id, name: 'list-org-2' });
     });
 
     it('returns only admin-scoped keys when scope=admin', async () => {
@@ -137,7 +114,7 @@ describe('ApiKeyService (int)', () => {
     });
 
     it('revoked keys are still returned by listByScope', async () => {
-      const orgId = '00000000-0000-0000-0000-0000000000a3';
+      const { id: orgId } = await seedOrganization(ds);
       const { record } = await svc.issue({ scope: 'org', orgId, name: 'list-org-revoked' });
       await svc.revoke(record.id, orgId);
       const { items } = await svc.listByScope('org');
@@ -153,7 +130,7 @@ describe('ApiKeyService (int)', () => {
 
     it('pages through results correctly with cursor', async () => {
       // Seed enough keys to force a second page (limit=1)
-      const orgId = '00000000-0000-0000-0000-000000000010';
+      const { id: orgId } = await seedOrganization(ds);
       await svc.issue({ scope: 'org', orgId, name: 'page-a' });
       await svc.issue({ scope: 'org', orgId, name: 'page-b' });
 
@@ -177,7 +154,7 @@ describe('ApiKeyService (int)', () => {
     // the exact boundary condition the fix (composite (createdAt, id) keyset)
     // addresses.
     it('two keys sharing the EXACT same createdAt across a page boundary are both returned (no skip)', async () => {
-      const orgId = '00000000-0000-0000-0000-000000000011';
+      const { id: orgId } = await seedOrganization(ds);
       const { record: recA } = await svc.issue({ scope: 'org', orgId, name: 'boundary-a' });
       const { record: recB } = await svc.issue({ scope: 'org', orgId, name: 'boundary-b' });
       const sharedCreatedAt = new Date('2026-01-01T00:00:00.000Z');

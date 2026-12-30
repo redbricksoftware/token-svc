@@ -2,9 +2,12 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConflictException } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import { OrgHierarchyClosure } from '../entities/org-hierarchy-closure.entity.js';
 import { Organization } from '../entities/organization.entity.js';
+import { OrgHierarchyService } from './org-hierarchy.service.js';
 import { OrganizationsService } from './organizations.service.js';
 import { acquireIntInfra } from '../../../test/helpers/intInfra.js';
+import { seedOrganization } from '../../../test/helpers/seedOrganization.js';
 
 jest.setTimeout(180_000);
 
@@ -23,12 +26,12 @@ describe('OrganizationsService (int)', () => {
         TypeOrmModule.forRoot({
           type: 'postgres',
           url: infra.databaseUrl,
-          entities: [Organization],
+          entities: [Organization, OrgHierarchyClosure],
           synchronize: false,
         }),
-        TypeOrmModule.forFeature([Organization]),
+        TypeOrmModule.forFeature([Organization, OrgHierarchyClosure]),
       ],
-      providers: [OrganizationsService],
+      providers: [OrganizationsService, OrgHierarchyService],
     }).compile();
     await module.init();
     svc = module.get(OrganizationsService);
@@ -41,8 +44,7 @@ describe('OrganizationsService (int)', () => {
     // every test below exercises current create()/list() behavior and is
     // otherwise unaffected; this was the only dead line in this file.
     await ds.query(`DELETE FROM organizations`);
-    const r: Array<{ id: string }> = await ds.query(`INSERT INTO organizations (name) VALUES ($1) RETURNING id`, ['Test']);
-    orgId = r[0].id;
+    ({ id: orgId } = await seedOrganization(ds, { name: 'Test' }));
   });
 
   afterAll(async () => {
@@ -76,8 +78,9 @@ describe('OrganizationsService (int)', () => {
       // Explicit, strictly-increasing created_at values (real inserts in a
       // tight loop can land in the same millisecond, making DESC order among
       // ties nondeterministic — irrelevant to what this test asserts).
+      const start = Date.now();
       for (let i = 0; i < 5; i++) {
-        await ds.query(`INSERT INTO organizations (name, created_at) VALUES ($1, now() + ($2 || ' seconds')::interval)`, [`Org ${i}`, i]);
+        await seedOrganization(ds, { name: `Org ${i}`, createdAt: new Date(start + i * 1000) });
       }
     });
 
