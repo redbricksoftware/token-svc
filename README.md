@@ -21,6 +21,8 @@
   <img src="https://img.shields.io/badge/AI%20Copilot-MCP-6366f1" alt="AI Copilot and MCP" />
 </p>
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/redbricksoftware-token-svc-c7yafk?v=c04b691c23280266e66213ebd4d9a57f)](https://m8ven.ai/mcp/redbricksoftware-token-svc-c7yafk?s=readme)
+
 <p align="center">
   <a href="#core-capabilities">Capabilities</a> ·
   <a href="#docker-quickstart">Docker Quickstart</a> ·
